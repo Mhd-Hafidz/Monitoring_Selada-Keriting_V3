@@ -32,6 +32,24 @@ def _num(x):
     return v
 
 
+def _pump_val(o):
+    if not isinstance(o, dict):
+        return None
+    v = o.get("pompa") if "pompa" in o else (o.get("pump") if "pump" in o else o.get("relay"))
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return bool(v != 0)
+    t = str(v).strip().lower()
+    if t in ("1", "on", "true", "menyala", "hidup", "nyala", "aktif"):
+        return True
+    if t in ("0", "off", "false", "mati"):
+        return False
+    return None
+
+
 def parse_firebase(payload, fallback_now=False):
     if not isinstance(payload, dict):
         return []
@@ -43,7 +61,11 @@ def parse_firebase(payload, fallback_now=False):
         t = PP.push_time(key) or (now if (fallback_now or not key) else 0)
         suhu, udara, tanah = _num(o.get("suhu")), _num(o.get("kelembapan_udara")), _num(o.get("kelembapan_tanah"))
         if t and all(math.isfinite(v) for v in (suhu, udara, tanah)):
-            out.append({"t": t, "suhu": suhu, "udara": udara, "tanah": tanah})
+            rec = {"t": t, "suhu": suhu, "udara": udara, "tanah": tanah}
+            pv = _pump_val(o)
+            if pv is not None:
+                rec["pump"] = pv
+            out.append(rec)
     return out
 
 
@@ -58,6 +80,42 @@ def _get_json(base, params, timeout=None):
         raise MLError("firebase_unreachable", "Server tidak bisa membaca Firebase: waktu habis.", status=502)
     except Exception as e:  # noqa: BLE001
         raise MLError("firebase_unreachable", f"Server tidak bisa membaca Firebase: {e}.", status=502)
+
+
+def _request_json_retry(method, url, params=None, json_body=None, timeout=12, retries=2):
+    """Permintaan HTTP ke Firebase dengan retry ringan pada gangguan jaringan/5xx."""
+    if not url:
+        raise MLError("firebase_unreachable", "Alamat Firebase belum diatur di Pengaturan.", status=502)
+    last_err = None
+    attempts = max(1, int(retries) + 1)
+    for idx in range(attempts):
+        try:
+            res = requests.request(
+                method,
+                url,
+                params=params,
+                json=json_body,
+                timeout=timeout,
+                headers={"Cache-Control": "no-store"},
+            )
+            if res.status_code >= 500 and idx + 1 < attempts:
+                time.sleep(0.5 * (idx + 1))
+                continue
+            res.raise_for_status()
+            return res.json() if res.content else None
+        except requests.HTTPError as e:
+            last_err = e
+            if e.response is not None and 400 <= e.response.status_code < 500:
+                break
+            if idx + 1 < attempts:
+                time.sleep(0.5 * (idx + 1))
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+            if idx + 1 < attempts:
+                time.sleep(0.5 * (idx + 1))
+    if isinstance(last_err, requests.Timeout):
+        raise MLError("firebase_unreachable", "Server tidak bisa membaca Firebase: waktu habis.", status=502)
+    raise MLError("firebase_unreachable", f"Server tidak bisa membaca Firebase: {last_err}.", status=502)
 
 
 def fetch_rows(base, start_ms=None, end_ms=None, limit_last=None, limit_first=None, fallback_now=False, timeout=None):
@@ -76,13 +134,139 @@ def fetch_rows(base, start_ms=None, end_ms=None, limit_last=None, limit_first=No
     return [r for r in rows if (start_ms is None or r["t"] >= start_ms) and (end_ms is None or r["t"] <= end_ms)]
 
 
-def latest_reading(base):
-    rows = fetch_rows(base, limit_last=1, fallback_now=True, timeout=12)
+def latest_reading_live(base, timeout=12, retries=2):
+    """Tarik pembacaan sensor asli terkini langsung dari Firebase dengan fallback tanpa-indeks & retry ringan."""
+    if not base:
+        raise MLError("firebase_unreachable", "Alamat Firebase belum diatur di Pengaturan.", status=502)
+
+    rows = []
+    first_error = None
+
+    # 1) Coba query terindeks cepat ($key + limitToLast=1)
+    try:
+        payload = _request_json_retry("GET", base, params={"orderBy": '"$key"', "limitToLast": 1}, timeout=timeout, retries=retries)
+        rows = parse_firebase(payload, fallback_now=True)
+    except MLError as e:
+        first_error = e
+
+    # 2) Fallback shallow query (aman walau aturan .indexOn belum dipasang di Firebase)
+    if not rows:
+        try:
+            keys_obj = _request_json_retry("GET", base, params={"shallow": "true"}, timeout=timeout, retries=1)
+            if isinstance(keys_obj, dict) and keys_obj:
+                if "suhu" in keys_obj and "kelembapan_tanah" in keys_obj:
+                    plain_obj = _request_json_retry("GET", base, timeout=timeout, retries=1)
+                    rows = parse_firebase(plain_obj, fallback_now=True)
+                else:
+                    sorted_keys = sorted(str(k) for k in keys_obj.keys())
+                    node_base = re.sub(r"\.json(\?.*)?$", "", base.strip(), flags=re.IGNORECASE).rstrip("/")
+                    for k in reversed(sorted_keys[-3:]):
+                        rec_obj = _request_json_retry("GET", f"{node_base}/{k}.json", timeout=timeout, retries=1)
+                        cand = parse_firebase({k: rec_obj}, fallback_now=True)
+                        if cand:
+                            rows.extend(cand)
+                            break
+        except MLError as e:
+            first_error = first_error or e
+
+    # 3) Fallback plain fetch
+    if not rows:
+        try:
+            plain = _request_json_retry("GET", base, timeout=timeout, retries=1)
+            rows = parse_firebase(plain, fallback_now=True)
+        except MLError as e:
+            if first_error:
+                raise first_error
+            raise e
+
     if not rows:
         return None
+    rows.sort(key=lambda r: r["t"])
     r = rows[-1]
-    return {"t": r["t"], "suhu": r["suhu"], "udara": r["udara"], "tanah": r["tanah"],
-            "age_s": max(0.0, (time.time() * 1000 - r["t"]) / 1000)}
+    out = {
+        "t": int(r["t"]),
+        "suhu": float(r["suhu"]),
+        "udara": float(r["udara"]),
+        "tanah": float(r["tanah"]),
+        "age_s": max(0.0, (time.time() * 1000 - r["t"]) / 1000),
+    }
+    if "pump" in r:
+        out["pump"] = bool(r["pump"])
+    return out
+
+
+def latest_reading(base):
+    return latest_reading_live(base, timeout=12, retries=1)
+
+
+def permanent_firebase_base(base_url=None):
+    """Turunkan alamat node Firebase RTDB khusus tabel permanen (/kelompok6_permanen)."""
+    u = (base_url or C.DEFAULT_FIREBASE_URL or "").strip()
+    if not u:
+        return "https://smart-farming-selada-default-rtdb.asia-southeast1.firebasedatabase.app/kelompok6_permanen"
+    u = re.sub(r"/[^/?#]+\.json(\?.*)?$", "/kelompok6_permanen", u, flags=re.IGNORECASE)
+    u = re.sub(r"\.json(\?.*)?$", "", u, flags=re.IGNORECASE)
+    return u.rstrip("/")
+
+
+def put_permanent_record(base_url, rec_id, record, timeout=12, retries=2):
+    """Simpan satu baris hasil pengambilan secara permanen ke Firebase Cloud (PUT deterministik)."""
+    target_url = f"{permanent_firebase_base(base_url)}/{rec_id}.json"
+    try:
+        _request_json_retry("PUT", target_url, json_body=record, timeout=timeout, retries=retries)
+        return True, None
+    except MLError as e:
+        return False, e.message
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)
+
+
+def fetch_permanent_records(base_url=None, limit=None, timeout=12):
+    """Ambil daftar baris data permanen dari Firebase Cloud (/kelompok6_permanen)."""
+    lim = int(limit or C.MAX_CAPTURED_ROWS)
+    perm_url = f"{permanent_firebase_base(base_url)}.json"
+    data = None
+    try:
+        data = _request_json_retry(
+            "GET",
+            perm_url,
+            params={"orderBy": '"$key"', "limitToLast": lim},
+            timeout=timeout,
+            retries=1,
+        )
+    except MLError:
+        try:
+            data = _request_json_retry("GET", perm_url, timeout=timeout, retries=1)
+        except MLError:
+            return []
+    if not isinstance(data, dict):
+        return []
+    out = []
+    for k, val in data.items():
+        if isinstance(val, dict):
+            item = dict(val)
+            item.setdefault("id", str(k))
+            item.setdefault("fbKey", str(k))
+            out.append(item)
+    return out
+
+
+def delete_permanent_record(base_url, rec_id, timeout=10):
+    target_url = f"{permanent_firebase_base(base_url)}/{rec_id}.json"
+    try:
+        _request_json_retry("DELETE", target_url, timeout=timeout, retries=1)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def clear_permanent_records(base_url=None, timeout=10):
+    target_url = f"{permanent_firebase_base(base_url)}.json"
+    try:
+        _request_json_retry("DELETE", target_url, timeout=timeout, retries=1)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def first_time(base):
