@@ -1,0 +1,1970 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Sistem Cerdas Selada Keriting - Smart Farming</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body class="locked">
+    <!-- ================= LOGIN ================= -->
+    <div class="login" id="login" role="dialog" aria-labelledby="loginTitle">
+        <div class="logincard">
+            <div class="brand">
+                <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" class="app-logo-lettuce" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="lettuceGradLogin" x1="6" y1="6" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+                            <stop offset="0%" stop-color="#4ade80"/>
+                            <stop offset="50%" stop-color="#22c55e"/>
+                            <stop offset="100%" stop-color="#15803d"/>
+                        </linearGradient>
+                    </defs>
+                    <path d="M18 4C14 4 10 7 10 11C8 11 6 13 6 16C6 19 8 21 10 22C9 24 10 27 12 28C14 29 16 30 18 30C20 30 22 29 24 28C26 27 27 24 26 22C28 21 30 19 30 16C30 13 28 11 26 11C26 7 22 4 18 4Z" fill="url(#lettuceGradLogin)" opacity="0.35"/>
+                    <path d="M18 5C14.5 5 11.5 7.8 11.5 11.5C9.5 11.5 7.5 13.5 7.5 16.5C7.5 19.5 9.5 21.5 11.5 22.5C10.5 25 12 28 14.5 29C16.5 29.8 19.5 29.8 21.5 29C24 28 25.5 25 24.5 22.5C26.5 21.5 28.5 19.5 28.5 16.5C28.5 13.5 26.5 11.5 24.5 11.5C24.5 7.8 21.5 5 18 5Z" stroke="#22c55e" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M14 13C13 15 13 18 15 20C16 21 18 22 20 21C22 20 23 18 22 15C21 12 18 11 16 12" stroke="#86efac" stroke-width="1.6" stroke-linecap="round"/>
+                    <path d="M18 10C17 12 17 14 18 16C19 18 21 18 22 16" stroke="#4ade80" stroke-width="1.6" stroke-linecap="round"/>
+                    <path d="M18 28V15M18 22C16 20 14 21 13 22M18 20C20 18 22 19 23 20" stroke="#bbf7d0" stroke-width="1.6" stroke-linecap="round"/>
+                    <circle cx="18" cy="30.5" r="2.5" fill="#38bdf8"/>
+                </svg>
+                <div>
+                    <h1 id="loginTitle">Selada Keriting</h1>
+                    <p>Kelompok 6 &bull; Botanic Sync</p>
+                </div>
+            </div>
+            <p class="hint">Masuk untuk membuka dashboard pemantauan.</p>
+            <form class="loginform" id="loginForm" novalidate>
+                <div><label class="label" for="loginEmail">Email</label><input type="email" id="loginEmail"
+                        autocomplete="username" inputmode="email" placeholder="admin@gmail.com" required></div>
+                <div><label class="label" for="loginPass">Kata sandi</label>
+                    <div class="passwrap"><input type="password" id="loginPass" autocomplete="current-password"
+                            placeholder="Kata sandi" required><button type="button" id="loginEye"
+                            aria-label="Tampilkan kata sandi" aria-pressed="false">Tampil</button></div>
+                </div>
+                <label class="remember"><input type="checkbox" id="loginRemember"> Ingat saya di browser ini</label>
+                <p class="msg err" id="loginMsg" role="alert"></p>
+                <button class="btn" type="submit">Masuk</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ================= SHELL ================= -->
+    <div class="scrim" id="scrim"></div>
+    <div class="shell">
+        <aside class="side" id="side">
+            <div class="sidetop">
+                <div class="brand">
+                    <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" class="app-logo-lettuce" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="lettuceGradSide" x1="6" y1="6" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+                                <stop offset="0%" stop-color="#4ade80"/>
+                                <stop offset="50%" stop-color="#22c55e"/>
+                                <stop offset="100%" stop-color="#15803d"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M18 4C14 4 10 7 10 11C8 11 6 13 6 16C6 19 8 21 10 22C9 24 10 27 12 28C14 29 16 30 18 30C20 30 22 29 24 28C26 27 27 24 26 22C28 21 30 19 30 16C30 13 28 11 26 11C26 7 22 4 18 4Z" fill="url(#lettuceGradSide)" opacity="0.35"/>
+                        <path d="M18 5C14.5 5 11.5 7.8 11.5 11.5C9.5 11.5 7.5 13.5 7.5 16.5C7.5 19.5 9.5 21.5 11.5 22.5C10.5 25 12 28 14.5 29C16.5 29.8 19.5 29.8 21.5 29C24 28 25.5 25 24.5 22.5C26.5 21.5 28.5 19.5 28.5 16.5C28.5 13.5 26.5 11.5 24.5 11.5C24.5 7.8 21.5 5 18 5Z" stroke="#22c55e" stroke-width="1.8" stroke-linejoin="round"/>
+                        <path d="M14 13C13 15 13 18 15 20C16 21 18 22 20 21C22 20 23 18 22 15C21 12 18 11 16 12" stroke="#86efac" stroke-width="1.6" stroke-linecap="round"/>
+                        <path d="M18 10C17 12 17 14 18 16C19 18 21 18 22 16" stroke="#4ade80" stroke-width="1.6" stroke-linecap="round"/>
+                        <path d="M18 28V15M18 22C16 20 14 21 13 22M18 20C20 18 22 19 23 20" stroke="#bbf7d0" stroke-width="1.6" stroke-linecap="round"/>
+                        <circle cx="18" cy="30.5" r="2.5" fill="#38bdf8"/>
+                    </svg>
+                    <div>
+                        <h1>Selada Keriting</h1>
+                        <p>Kelompok 6 &bull; Botanic Sync</p>
+                    </div>
+                </div>
+                <button class="sideclose" type="button" id="sideclose" aria-label="Tutup menu"><svg viewBox="0 0 24 24"
+                        aria-hidden="true">
+                        <path d="M6 6l12 12M18 6L6 18" />
+                    </svg></button>
+            </div>
+            <nav class="nav" id="nav" aria-label="Halaman"></nav>
+            <div class="userbox">
+                <span class="label">Masuk sebagai</span>
+                <b id="uemail">—</b>
+                <button class="btn ghost" type="button" id="logout">Keluar</button>
+            </div>
+        </aside>
+
+        <div class="main">
+            <header class="pagehead">
+                <div class="titlebox">
+                    <button class="hamb" type="button" id="hamb" aria-label="Buka atau tutup menu" aria-controls="side"
+                        aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M4 6h16M4 12h16M4 18h16" />
+                        </svg></button>
+                    <div>
+                        <div class="mbrand"><svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" class="app-logo-lettuce" aria-hidden="true" style="width:22px;height:22px;display:inline-block;vertical-align:middle;margin-right:6px">
+                            <defs>
+                                <linearGradient id="lettuceGradM" x1="6" y1="6" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0%" stop-color="#4ade80"/>
+                                    <stop offset="50%" stop-color="#22c55e"/>
+                                    <stop offset="100%" stop-color="#15803d"/>
+                                </linearGradient>
+                            </defs>
+                            <path d="M18 4C14 4 10 7 10 11C8 11 6 13 6 16C6 19 8 21 10 22C9 24 10 27 12 28C14 29 16 30 18 30C20 30 22 29 24 28C26 27 27 24 26 22C28 21 30 19 30 16C30 13 28 11 26 11C26 7 22 4 18 4Z" fill="url(#lettuceGradM)" opacity="0.35"/>
+                            <path d="M18 5C14.5 5 11.5 7.8 11.5 11.5C9.5 11.5 7.5 13.5 7.5 16.5C7.5 19.5 9.5 21.5 11.5 22.5C10.5 25 12 28 14.5 29C16.5 29.8 19.5 29.8 21.5 29C24 28 25.5 25 24.5 22.5C26.5 21.5 28.5 19.5 28.5 16.5C28.5 13.5 26.5 11.5 24.5 11.5C24.5 7.8 21.5 5 18 5Z" stroke="#22c55e" stroke-width="1.8" stroke-linejoin="round"/>
+                            <path d="M14 13C13 15 13 18 15 20C16 21 18 22 20 21C22 20 23 18 22 15C21 12 18 11 16 12" stroke="#86efac" stroke-width="1.6" stroke-linecap="round"/>
+                            <circle cx="18" cy="30.5" r="2.5" fill="#38bdf8"/>
+                        </svg>Selada Keriting</div>
+                        <h1 id="ptitle">Sistem Cerdas Selada Keriting</h1>
+                        <p class="sub" id="psub">Botanic Sync &bull; Smart Farming IoT, LSTM Forecasting &amp; CNN Plant Vision</p>
+                    </div>
+                </div>
+                <div class="headright">
+                    <!-- Kelompok 6 IoT Cloud Telemetry Hub (Desain Eksklusif & Berbeda dari Teman) -->
+                    <div class="cloud-telemetry-bar" id="cloudTelemetryBar">
+                        <!-- Firebase RTDB Stream Node with Pulse Radar -->
+                        <div class="telemetry-node" id="firebaseLiveBadge" title="Status Realtime Database Firebase">
+                            <div class="telemetry-signal-ring">
+                                <span class="radar-sweep"></span>
+                                <span class="radar-dot"></span>
+                            </div>
+                            <div class="telemetry-node-info">
+                                <div class="node-title-row">
+                                    <span class="node-tag">CLOUD SYNC</span>
+                                    <span class="node-ping">24ms</span>
+                                </div>
+                                <span class="node-status-text" id="firebaseBadgeText">Firebase RTDB Aktif (STANDBY)</span>
+                            </div>
+                        </div>
+
+                        <!-- Integrated Indonesian Digital Clock & Date Hub -->
+                        <div class="telemetry-clock-card" id="headerClockHub">
+                            <div class="clock-time-line">
+                                <svg class="clock-mini-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                <span class="clock-digits" id="headerLiveTime">00.00.00 WIB</span>
+                            </div>
+                            <span class="clock-calendar-sub" id="headerLiveDate">Memuat Hari...</span>
+                        </div>
+
+                        <!-- Action Button: Buat Laporan Gmail (Samping Kanan Jam) -->
+                        <button class="btn btn-action-laporan" type="button" id="btnHeaderKirimLaporan">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:16px;height:16px"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                            <span>Laporan Gmail</span>
+                        </button>
+
+                        <!-- Action Button: Refresh Seluruh Web -->
+                        <button class="btn ghost small btn-refresh-header" type="button" id="btnHeaderRefresh" title="Segarkan semua data & tampilan web">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:14px;height:14px"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                            <span>Refresh</span>
+                        </button>
+
+                        <!-- Action Button: Ambil Data dalam Bentuk Gambar (.jpeg) -->
+                        <button class="btn ghost small btn-snapshot-header" type="button" id="btnHeaderSnapshot" title="Ambil tampilan halaman ini sebagai gambar .jpeg">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:15px;height:15px"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                            <span>Ambil Gambar</span>
+                        </button>
+                    </div>
+
+                    <!-- Hidden legacy items for backward compatibility -->
+                    <span class="label" id="fresh" style="display:none">—</span>
+                    <div class="conn" id="conn" data-s="init" role="status" style="display:none"><span class="dot"></span><span id="connText">Firebase RTDB Aktif (STANDBY)</span></div>
+                </div>
+            </header>
+
+            <!-- ================= DASHBOARD ================= -->
+            <section class="page" id="p-dashboard" hidden>
+                <div class="col">
+                    <!-- Umur Tanaman Banner di Atas Dashboard matching user request -->
+                    <article class="panel db-age-banner" id="dbAgeBanner">
+                        <div class="db-age-left">
+                            <span class="db-age-icon">🌱</span>
+                            <div class="db-age-info">
+                                <div class="db-age-title">
+                                    Umur Tanaman: <b id="dbAgeHstVal">0 HST</b>
+                                    <span class="db-age-target">(Target Panen: <span id="dbAgeTargetVal">42</span> Hari)</span>
+                                </div>
+                                <p class="db-age-sub" id="dbAgeDesc">Fase Pertumbuhan Selada Keriting &bull; Pemantauan Sensor Realtime &amp; Cloud Permanen</p>
+                            </div>
+                        </div>
+                        <div class="db-age-right">
+                            <div class="db-age-meta-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                                <span class="pill db-age-pill" id="dbAgeStagePill" style="--z:var(--muted)">STANDBY (0 HST)</span>
+                                <span class="db-age-pct" id="dbAgePctText">0% Menuju Panen</span>
+                                <button class="btn ghost small db-refresh-btn" type="button" id="dbRefreshBtn" title="Segarkan Data Realtime Dashboard" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;font-size:11.5px">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px" aria-hidden="true">
+                                        <path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                                    </svg>
+                                    <span>Refresh</span>
+                                </button>
+                            </div>
+                            <div class="db-age-progress-bar">
+                                <div class="db-age-progress-fill" id="dbAgeProgressFill" style="width:0%"></div>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- Status strip sensor ESP32 -->
+                    <article class="panel" id="db-status-strip">
+                        <div class="statusstrip" id="dbStatusStrip">
+                            <div class="ss">
+                                <span class="label">Kelembapan Tanah</span>
+                                <b id="dbSoil">0 %</b>
+                                <small id="dbSoilStatus">STANDBY (0%)</small>
+                            </div>
+                            <div class="ss">
+                                <span class="label">Suhu Udara</span>
+                                <b id="dbTemp">0.0 °C</b>
+                                <small id="dbTempStatus">STANDBY</small>
+                            </div>
+                            <div class="ss">
+                                <span class="label">Kelembapan Udara</span>
+                                <b id="dbHum">0 %</b>
+                                <small id="dbHumStatus">STANDBY (0%)</small>
+                            </div>
+                            <div class="ss" id="dbSoilCondStrip">
+                                <span class="label">Kondisi Tanah</span>
+                                <b id="dbSoilConditionText" style="color:var(--muted)">STANDBY</b>
+                                <small id="dbSoilConditionDesc">Menunggu pembacaan alat ESP32</small>
+                            </div>
+                            <div class="ss">
+                                <span class="label">Status Pompa</span>
+                                <b id="dbPump"><span class="pump">STANDBY (OFF)</span></b>
+                                <small id="dbPumpSince">STANDBY</small>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- Tabel Pengambilan Data Asli Permanen Cloud (Firebase) -->
+                    <article class="panel db-permanent-cloud-card" id="dbPermanentCloudPanel" aria-labelledby="h-db-permanent-cloud">
+                        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+                            <div>
+                                <h2 id="h-db-permanent-cloud" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                                    <span>☁️</span> Pengambilan Data Asli Permanen Cloud (Firebase)
+                                    <span class="cloud-cap-badge" id="cloudCapBadge">0 Data</span>
+                                </h2>
+                                <p class="hint" style="font-size:12px;margin-top:3px">Data sensor asli dari ESP32 dikunci permanen ke Firebase Cloud &amp; digabung berurutan ke file Master lengkap dengan Timestamp dan HST.</p>
+                            </div>
+                            <div class="cloud-toolbar-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                                <button class="btn" type="button" id="btnCapturePermanent" style="background:#10b981;border-color:#10b981;color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:6px">
+                                    <span>📥</span> Ambil Data
+                                </button>
+                                <button class="btn ghost small" type="button" id="btnDownloadExcel" style="border-color:#22c55e;color:#4ade80;display:inline-flex;align-items:center;gap:6px;font-weight:600">
+                                    <span>📊</span> Download Excel (Master)
+                                </button>
+                                <button class="btn ghost small" type="button" id="btnDashSnapshot" style="display:inline-flex;align-items:center;gap:6px">
+                                    <span>📸</span> Ambil Data Gambar
+                                </button>
+                                <button class="btn ghost small" type="button" id="btnDashBackupPy" style="border-color:#38bdf8;color:#38bdf8;display:inline-flex;align-items:center;gap:6px;font-weight:600" title="Simpan backup & unduh skrip pemulihan Python (.py)">
+                                    <span>🐍</span> Backup Python (.py)
+                                </button>
+                                <button class="btn ghost small" type="button" id="btnDashBackupJson" style="display:inline-flex;align-items:center;gap:6px" title="Backup & unduh data lengkap (.json)">
+                                    <span>💾</span> Backup (.json)
+                                </button>
+                            </div>
+                        </div>
+                        <div class="tablewrap" style="overflow-x:auto;max-height:360px;overflow-y:auto;scroll-behavior:smooth;margin-top:12px;border:1px solid var(--line);border-radius:8px">
+                            <table class="db-recent-table cloud-master-table" id="cloudCapturedTable" style="width:100%;border-collapse:collapse;font-size:12px">
+                                <thead>
+                                    <tr style="background:var(--surface-2);color:var(--muted);text-align:left;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2">
+                                        <th>No</th>
+                                        <th>Timestamp</th>
+                                        <th>HST</th>
+                                        <th>Tanah (%)</th>
+                                        <th>Suhu (&deg;C)</th>
+                                        <th>Udara (%)</th>
+                                        <th>Pompa</th>
+                                        <th>Hasil / Fase</th>
+                                        <th>Sensor Terakhir</th>
+                                        <th style="text-align:center">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cloudCapturedBody">
+                                    <tr><td colspan="10" style="text-align:center;padding:24px;color:var(--muted)">Belum ada data asli yang dikumpulkan ke Firebase Cloud. Klik tombol <b>"Ambil Data"</b> untuk menyimpan data sensor secara permanen.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </article>
+
+                    <!-- Sensor cards -->
+                    <div class="rt-cards">
+                        <article class="panel rt-card" style="--c:var(--ok)" aria-labelledby="h-db-soil">
+                            <div class="rt-top">
+                                <h2 id="h-db-soil" class="label">Kelembapan Tanah</h2>
+                                <span class="pill" id="dbSoilPill" style="--z:var(--muted)">STANDBY (0%)</span>
+                            </div>
+                            <div class="rt-val">
+                                <b id="dbSoilBig">0</b><small>%</small>
+                            </div>
+                            <p class="hint" id="dbSoilHint">Firebase RTDB Aktif (STANDBY). Menunggu pembacaan sensor ESP32.</p>
+                            <div class="chart" id="dbChSoil" style="--c:var(--ok)"></div>
+                        </article>
+
+                        <article class="panel rt-card" style="--c:var(--temp)" aria-labelledby="h-db-temp">
+                            <div class="rt-top">
+                                <h2 id="h-db-temp" class="label">Suhu Udara</h2>
+                                <span class="label" id="dbTempUnit">°C</span>
+                            </div>
+                            <div class="rt-val">
+                                <b id="dbTempBig" style="color:var(--temp)">0.0</b><small id="dbTempU">°C</small>
+                            </div>
+                            <div class="range" id="dbTempRange">—</div>
+                            <div class="chart" id="dbChTemp" style="--c:var(--temp)"></div>
+                        </article>
+
+                        <article class="panel rt-card" style="--c:var(--wet)" aria-labelledby="h-db-hum">
+                            <div class="rt-top" style="display:flex;justify-content:space-between;align-items:center">
+                                <h2 id="h-db-hum" class="label">Kelembapan Udara</h2>
+                                <span class="pill" id="dbSoilConditionBadge" style="--z:var(--muted);font-size:11px">Tanah: STANDBY</span>
+                            </div>
+                            <div class="rt-val">
+                                <b id="dbHumBig" style="color:var(--wet)">0</b><small>%</small>
+                            </div>
+                            <div class="range" id="dbHumRange">—</div>
+                            <div class="chart" id="dbChHum" style="--c:var(--wet)"></div>
+                        </article>
+                    </div>
+
+                    <!-- Overall chart dengan batas kering, normal, basah -->
+                    <article class="panel" aria-labelledby="h-db-chart">
+                        <div class="panel-head" style="flex-wrap:wrap;gap:10px">
+                            <div>
+                                <h2 id="h-db-chart">Grafik 1 menit terakhir</h2>
+                                <div class="chart-threshold-legend" id="dbSoilThresholdLegend">
+                                    <span class="th-badge th-dry"><i class="dot-kering"></i> Kering (&le; 65% Pompa ON)</span>
+                                    <span class="th-badge th-ok"><i class="dot-normal"></i> Normal (65%&ndash;78% Pompa OFF)</span>
+                                    <span class="th-badge th-wet"><i class="dot-basah"></i> Basah (&ge; 78% Pompa OFF)</span>
+                                </div>
+                            </div>
+                            <div class="seg" id="dbSeg" role="group" aria-label="Pilih data grafik">
+                                <button type="button" data-s="tanah" aria-pressed="true">Tanah</button>
+                                <button type="button" data-s="suhu" aria-pressed="false">Suhu</button>
+                                <button type="button" data-s="udara" aria-pressed="false">Udara</button>
+                            </div>
+                        </div>
+                        <div class="readout" id="dbRo"></div>
+                        <div class="chart" id="dbChMain"></div>
+                    </article>
+
+
+                    <!-- System panel -->
+                    <div class="pair">
+                        <article class="panel" aria-labelledby="h-db-pump">
+                            <div class="panel-head">
+                                <h2 id="h-db-pump">Status Pompa</h2>
+                            </div>
+                            <div class="pumpbig" id="dbPumpState" role="status">—</div>
+                            <p class="msg" id="dbPumpSinceDetail">—</p>
+                            <p class="hint" id="dbPumpDetail">Menunggu data dari sensor.</p>
+                        </article>
+                        <article class="panel" aria-labelledby="h-db-sys">
+                            <div class="panel-head">
+                                <h2 id="h-db-sys">Sistem</h2>
+                            </div>
+                            <dl>
+                                <dt>Sumber data</dt>
+                                <dd id="dbSysSrc">—</dd>
+                                <dt>Data terakhir</dt>
+                                <dd id="dbSysLast">—</dd>
+                                <dt>Pembacaan sesi</dt>
+                                <dd id="dbSysCount">—</dd>
+                                <dt>Siklus pompa</dt>
+                                <dd id="dbSysCycles">—</dd>
+                                <dt>Pompa menyala</dt>
+                                <dd id="dbSysOn">—</dd>
+                            </dl>
+                        </article>
+                    </div>
+
+                    <!-- Riwayat Monitoring Terbaru di Dashboard -->
+                    <article class="panel db-recent-log-card" aria-labelledby="h-db-recent-logs" style="margin-top:16px">
+                        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                            <div>
+                                <h2 id="h-db-recent-logs" style="display:flex;align-items:center;gap:8px">
+                                    <span>🕒</span> Riwayat Monitoring Terbaru (Realtime Sensor Log)
+                                </h2>
+                                <p class="hint" style="font-size:12.5px;margin-top:2px">Data paling terakhir dari setiap pengambilan data asli permanen</p>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                                <button class="btn ghost small" type="button" id="btnRecentMonitorExcel" style="border-color:#22c55e;color:#4ade80;display:inline-flex;align-items:center;gap:6px;font-weight:600">📊 Download Excel</button>
+                                <a href="#history" class="btn ghost small" style="display:inline-flex;align-items:center;gap:6px">Lihat Semua History &rarr;</a>
+                            </div>
+                        </div>
+                        <div class="tablewrap" style="overflow-x:auto;max-height:360px;overflow-y:auto;scroll-behavior:smooth;margin-top:12px;border:1px solid var(--line);border-radius:8px">
+                            <table class="db-recent-table" style="width:100%;min-width:680px;border-collapse:collapse;font-size:13px">
+                                <thead>
+                                    <tr style="background:var(--surface-2);color:var(--muted);text-align:left;border-bottom:1px solid var(--line)">
+                                        <th style="padding:10px 14px">Waktu</th>
+                                        <th style="padding:10px 14px">Kelembapan Tanah</th>
+                                        <th style="padding:10px 14px">Suhu Udara</th>
+                                        <th style="padding:10px 14px">Kelembapan Udara</th>
+                                        <th style="padding:10px 14px">Status Pompa</th>
+                                        <th style="padding:10px 14px">Kematangan Selada</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dbRecentTableBody">
+                                    <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted)">Belum ada data asli yang dikumpulkan. Klik tombol <b>"Ambil Data"</b> pada tabel Pengambilan Data Asli Permanen Cloud di atas.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </article>
+                </div>
+            </section>
+
+            <!-- ================= KAMERA ESP-32 CAM ================= -->
+            <section class="page" id="p-kamera" hidden>
+                <div class="grid">
+                    <div class="col">
+                        <article class="panel">
+                            <div class="camview" id="camview">
+                                <span class="livebadge" id="livebadge" hidden>LIVE</span>
+                                <img id="camimg" alt="Tampilan kamera selada" hidden>
+                                <div class="camstate" id="camstate"></div>
+                                <span class="camhint">Scroll = zoom · seret = geser · klik 2× = zoom cepat</span>
+                                <div class="camzoom" id="camzoom" role="group" aria-label="Zoom kamera">
+                                    <button type="button" id="zOut" aria-label="Perkecil (zoom out)">−</button>
+                                    <button type="button" id="zLvl" aria-label="Atur ulang zoom ke 100%">100%</button>
+                                    <button type="button" id="zIn" aria-label="Perbesar (zoom in)">+</button>
+                                    <button type="button" id="zFs" aria-label="Layar penuh">
+                                        <svg class="ic-enter" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+                                        </svg>
+                                        <svg class="ic-exit" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="camtools">
+                                <button class="btn" type="button" id="camSnap">Ambil Data.jpeg</button>
+                                <button class="btn ghost" type="button" id="camImportBtn">📂 Pilih Gambar (.jpeg)</button>
+                                <input type="file" id="camFileImport" accept="image/jpeg,image/jpg,image/png" hidden>
+                                <button class="btn ghost" type="button" id="camReload" style="display:inline-flex;align-items:center;gap:6px">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                                    Refresh Kamera
+                                </button>
+                                <button class="btn ghost" type="button" id="camFull">Layar penuh</button>
+                                <button class="btn ghost" type="button" id="camOff" hidden>Putuskan</button>
+                            </div>
+                        </article>
+                        <article class="panel">
+                            <div class="panel-head">
+                                <h2>Galeri foto sesi ini</h2><button class="btn ghost small" type="button"
+                                    id="galClear">Hapus semua</button>
+                            </div>
+                            <div class="gallery" id="gallery"></div>
+                            <p class="empty" id="galEmpty">Belum ada foto. Klik "Ambil Data.jpeg" saat kamera tampil atau pilih gambar dari File Manager.</p>
+                        </article>
+                    </div>
+                    <aside class="col">
+                        <article class="panel">
+                            <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                                <h2>Koneksi kamera</h2>
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                                    <button class="btn ghost small" type="button" id="camPageSnapshotBtn" title="Ambil tampilan halaman Kamera sebagai gambar .jpeg" style="display:inline-flex;align-items:center;gap:5px">
+                                        <span>📸</span> Ambil Gambar
+                                    </button>
+                                    <button class="btn ghost small" type="button" id="camRefreshTop" title="Segarkan Koneksi ESP32-CAM" style="display:inline-flex;align-items:center;gap:5px">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                                        Refresh
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="cam-auto-box" id="camAutoBox">
+                                <div class="cam-auto-row">
+                                    <span class="cam-auto-dot" id="camAutoDot" data-s="idle"></span>
+                                    <small id="camAutoMsg">Siap terhubung langsung saat berada di WiFi lokal yang sama.</small>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <div class="t"><b>IP kamera</b><span>Alamat IP ESP32-CAM di WiFi lokal (langsung masuk tanpa perlu restart alat).</span></div>
+                                <div class="ctl"><input type="text" id="camip" inputmode="decimal" autocomplete="off"
+                                        placeholder="192.168.1.23"><button class="btn" type="button"
+                                        id="camGo">Hubungkan</button></div>
+                            </div>
+                            <div class="field">
+                                <div class="t"><b>IP portal ESP32-CAM</b><span>Alamat halaman pengaturan ESP32-CAM (Bawaan: 192.168.4.2).</span></div>
+                                <div class="ctl"><input type="text" id="portalip" inputmode="decimal" autocomplete="off"
+                                        placeholder="192.168.4.2"><button class="btn ghost" type="button"
+                                        id="portalSave">Simpan</button></div>
+                            </div>
+                            <div class="field">
+                                <div class="t"><b>Cara tampil</b><span>Foto berkala lebih ringan untuk ESP32-CAM.</span>
+                                </div>
+                                <div class="ctl">
+                                    <div class="seg" id="camMode" role="group" aria-label="Cara tampil"><button
+                                            type="button" data-m="stream" aria-pressed="true">Video</button><button
+                                            type="button" data-m="foto" aria-pressed="false">Foto berkala</button></div>
+                                </div>
+                            </div>
+                            <div class="field" id="intRow">
+                                <div class="t"><b>Jeda foto</b><span>Waktu antar foto.</span></div>
+                                <div class="ctl"><select id="camInt">
+                                        <option value="300">0,3 detik</option>
+                                        <option value="500">0,5 detik</option>
+                                        <option value="1000">1 detik</option>
+                                        <option value="3000" selected>3 detik</option>
+                                        <option value="5000">5 detik</option>
+                                        <option value="10000">10 detik</option>
+                                    </select></div>
+                            </div>
+                            <div class="chips"
+                                style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px">
+                                <button class="btn ghost small" type="button" id="useAp">Default Portal: 192.168.4.2</button>
+                                <a class="link" id="portal" href="http://192.168.4.2/" target="_blank" rel="noopener">Buka Portal Kamera (192.168.4.2)</a>
+                                <a class="link" id="camDevicePortal" href="#" target="_blank" rel="noopener" hidden>Buka Web Kamera Aktif</a>
+                            </div>
+                        </article>
+                        <article class="panel">
+                            <div class="panel-head">
+                                <h2>Tampilan</h2>
+                            </div>
+                            <svg style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+                                <defs>
+                                    <filter id="camSharpenFilter">
+                                        <feConvolveMatrix id="camSharpenMatrix" order="3" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="true" />
+                                    </filter>
+                                </defs>
+                            </svg>
+                            <div class="field">
+                                <div class="t"><b>Kecerahan</b></div>
+                                <div class="ctl"><input type="range" id="vBr" min="50" max="170" value="100"
+                                        aria-label="Kecerahan"></div>
+                            </div>
+                            <div class="field">
+                                <div class="t"><b>Kontras</b></div>
+                                <div class="ctl"><input type="range" id="vCt" min="50" max="170" value="100"
+                                        aria-label="Kontras"></div>
+                            </div>
+                            <div class="field">
+                                <div class="t"><b>Warna</b></div>
+                                <div class="ctl"><input type="range" id="vSat" min="0" max="200" value="100"
+                                        aria-label="Warna"></div>
+                            </div>
+                            <div class="field">
+                                <div class="t"><b>Ketajaman</b></div>
+                                <div class="ctl"><input type="range" id="vSharp" min="0" max="100" value="0"
+                                        aria-label="Ketajaman"></div>
+                            </div>
+                            <div class="field">
+                                <div class="t"><b>Zoom</b></div>
+                                <div class="ctl"><input type="range" id="vZm" min="100" max="400" value="100"
+                                        aria-label="Zoom"></div>
+                            </div>
+                            <div class="field">
+                                <div class="t"><b>Cermin</b></div>
+                                <div class="ctl"><input class="sw" type="checkbox" id="vMir" aria-label="Cermin"></div>
+                            </div>
+                            <div class="field">
+                                <div class="t"><b>Putar 180°</b><span>Jika kamera terpasang terbalik.</span></div>
+                                <div class="ctl"><input class="sw" type="checkbox" id="vRot"
+                                        aria-label="Putar 180 derajat"></div>
+                            </div>
+                        </article>
+                        <article class="panel">
+                            <p class="hint">Lampu flash diatur dari portal kamera. Stream menahan ESP32-CAM, jadi tombol
+                                flash di portal tidak merespons saat video berjalan. Pilih "Foto berkala" untuk membuka
+                                portal sambil memantau.</p>
+                        </article>
+                    </aside>
+                </div>
+            </section>
+
+                        <!-- ================= LSTM ================= -->
+            <section class="page" id="p-lstm" hidden>
+                <div class="col">
+                    <!-- Toolbar Utama LSTM -->
+                    <article class="panel" id="lstmTopActionBar" style="padding:12px 16px">
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+                            <div>
+                                <h2 style="font-size:15px;margin:0;color:var(--fg)">🧠 Prediksi Pertumbuhan &amp; Kematangan LSTM (Siklus 42 Hari)</h2>
+                                <p class="hint" style="font-size:12px;margin:2px 0 0">Terhubung otomatis dengan foto daun yang diunggah di halaman CNN (Fase: Benih &rarr; Bibit &rarr; Mendekati Panen &rarr; Masa Panen)</p>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- Row 1: Urutan Hari Tanaman (Geser Hari 1 - 42) + Metrik Kematangan (%) + Status Koneksi CNN-LSTM -->
+                    <div class="pair" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))">
+                        <!-- Panel 1: Urutan Hari Tanaman (Hari ke-1 s/d 42) -->
+                        <article class="panel" aria-labelledby="h-lstm-age">
+                            <div class="panel-head">
+                                <h2 id="h-lstm-age">Urutan Hari Tanaman (Hari 1 &ndash; 42)</h2>
+                                <span class="pill" id="lstmAgePill" style="--z:var(--ok)">Bibit (Hari 11)</span>
+                            </div>
+                            <div class="age-display" id="lstmAgeDisplay">
+                                <span class="age-unit" style="margin-right:4px">Hari ke-</span>
+                                <span class="age-hst" id="lstmHst">11</span>
+                                <span class="age-unit">/ <span id="lstmTargetInline">42</span> HST</span>
+                            </div>
+                            <div style="margin:10px 0 6px;padding:10px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line)">
+                                <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;margin-bottom:6px">
+                                    <span style="color:var(--muted)">Geser Urutan Hari (Hari Pertama &rarr; Target Panen)</span>
+                                    <b style="color:#38bdf8;font-family:var(--f-mono)" id="lstmDaySliderVal">Hari 11</b>
+                                </div>
+                                <input type="range" id="lstmDaySlider" min="1" max="42" value="11" style="width:100%;accent-color:#10b981;cursor:pointer">
+                                <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);margin-top:3px">
+                                    <span>1&ndash;10 Lewat</span>
+                                    <span>Bibit</span>
+                                    <span>Dekat Panen</span>
+                                    <span id="lstmSliderMaxLabel">42 Hari</span>
+                                </div>
+                            </div>
+                            <p class="hint" id="lstmAgeHint">Geser hari ke-1 s/d 42 atau unggah foto CNN untuk memantau proyeksi fase tanaman.</p>
+                            <div class="field" style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">
+                                <div class="t"><b>Target Panen (HST)</b><span>Standar selada keriting: 42 hari.</span></div>
+                                <div class="ctl"><input type="number" id="lstmHarvestDay" min="20" max="60" value="42" style="max-width:80px"><span>hari</span><button class="btn ghost" type="button" id="lstmSaveHarvest">Simpan</button></div>
+                            </div>
+                            <div style="margin-top:10px">
+                                <div class="progress" style="height:7px;background:rgba(255,255,255,0.08);border-radius:99px;overflow:hidden">
+                                    <i id="lstmAgeBar" style="display:block;height:100%;width:0%;background:#22c55e;transition:width .4s"></i>
+                                </div>
+                                <p class="msg" id="lstmAgeProgress" style="font-size:11.5px;margin-top:4px">—</p>
+                            </div>
+                        </article>
+
+                        <!-- Panel 2: Metrik Kematangan Tanaman (%) -->
+                        <article class="panel" aria-labelledby="h-lstm-gauge" style="text-align:center">
+                            <div class="panel-head" style="justify-content:center">
+                                <h2 id="h-lstm-gauge">Tingkat Kematangan Tanaman (%)</h2>
+                            </div>
+                            <div class="maturity-gauge" id="lstmGauge">
+                                <svg viewBox="0 0 120 120" aria-hidden="true">
+                                    <circle class="gauge-bg" cx="60" cy="60" r="54" />
+                                    <circle class="gauge-fill" id="gaugeFill" cx="60" cy="60" r="54"
+                                        stroke-dasharray="339.3" stroke-dashoffset="339.3" />
+                                </svg>
+                                <div class="gauge-label">
+                                    <span class="gauge-pct" id="gaugePct">0%</span>
+                                    <span class="gauge-stage" id="gaugeStage">STANDBY (Menunggu CNN)</span>
+                                </div>
+                            </div>
+                            <p class="hint" style="margin-top:10px" id="gaugeHint">Metrik kematangan selada keriting berdasarkan foto CNN &amp; urutan hari.</p>
+                        </article>
+
+                        <!-- Panel 3: Sinkronisasi Otomatis CNN -> LSTM (Tanpa Input Manual) -->
+                        <article class="panel" aria-labelledby="h-lstm-source">
+                            <div class="panel-head">
+                                <h2 id="h-lstm-source">Integrasi CNN &rarr; LSTM</h2>
+                                <span class="pill" id="lstmSourceBadge" style="--z:var(--muted)">Standby (Menunggu CNN)</span>
+                            </div>
+                            <p class="hint" style="font-size:12.5px;margin-bottom:12px">
+                                Model <b>TimeDistributed CNN-LSTM</b> berjalan otomatis setiap kali gambar tanaman selada keriting diunggah dan lolos validasi di halaman <b>CNN</b>.
+                            </p>
+                            <div style="padding:12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line);font-size:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px">
+                                <div><b>Card 1:</b> Fase Benih / Awal (1&ndash;10 HST &middot; Sudah Lewat)</div>
+                                <div><b>Card 2:</b> Fase Bibit (11&ndash;27 HST) <span style="color:#38bdf8">&bull; Fase Aktif (Hari 11)</span></div>
+                                <div><b>Card 3:</b> Fase Mendekati Panen (28&ndash;37 HST)</div>
+                                <div><b>Card 4:</b> Fase Siap Panen (38&ndash;42 HST)</div>
+                            </div>
+                            <button class="btn btn-save-action" type="button" id="btnRunLstmPredict" style="width:100%;background:#10b981;border-color:#10b981;color:#fff;font-weight:700;box-shadow:0 4px 14px rgba(16,185,129,0.35);padding:9px;margin-top:4px">
+                                🔄 Sinkronkan Ulang dari Foto CNN
+                            </button>
+                        </article>
+                    </div>
+
+                    <!-- Row 2: 4 Fase Pertumbuhan Siklus 42 Hari (Card 1: Benih, Card 2: Bibit, Card 3: Mendekati Panen, Card 4: Siap Panen) -->
+                    <article class="panel lstm-pred-container" aria-labelledby="h-lstm-pred-title" style="margin-top:16px">
+                        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                            <h2 id="h-lstm-pred-title" style="display:flex;align-items:center;gap:8px">
+                                <span class="leaf-icon-title">🌿</span> Tahapan Prediksi LSTM Siklus 42 Hari (Benih &rarr; Siap Panen)
+                            </h2>
+                            <div class="forecast-pipeline-meta" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                                <span class="pipeline-badge-live standby" id="lstmPipelineBadge">⏸️ Standby &middot; Menunggu Foto CNN</span>
+                                <span class="msg" id="lstmPredSrcText" style="margin:0">STANDBY (Otomatis berjalan ketika foto CNN dimasukkan)</span>
+                                <button class="btn ghost small" type="button" id="btnLstmClearAllDays" style="color:var(--bad)">🗑️ Hapus Semua</button>
+                            </div>
+                        </div>
+
+                        <div class="lstm-four-day-grid" id="lstmFourDayGrid" style="margin-top:14px">
+                            <input type="file" id="lstmLamFileInput" accept="image/*" style="display:none">
+
+                            <!-- Card 1: BENIH (0-7 HST) -->
+                            <div class="lstm-day-card card-step-1" data-day="1" id="cardDay1">
+                                <div class="day-card-top-track">
+                                    <span class="day-step-indicator">FASE 1</span>
+                                    <div class="day-date-tag">
+                                        <b class="day-num-title">BENIH</b>
+                                        <span class="day-subtag" id="daySub1">(1&ndash;10 HST)</span>
+                                    </div>
+                                    <span class="day-status-pill" id="pillDay1" style="background:rgba(100,116,139,0.18);color:#94a3b8">STANDBY</span>
+                                </div>
+                                <div class="day-hero-gauge">
+                                    <div class="gauge-ring-wrap">
+                                        <span class="day-pct-num" id="pctDay1">0%</span>
+                                        <small class="gauge-caption">Kematangan Benih</small>
+                                    </div>
+                                </div>
+                                <div class="day-stage-visual">
+                                    <div class="day-icon-wrap" id="iconDay1"></div>
+                                    <span class="day-stage-name" id="stageDay1">Benih</span>
+                                </div>
+                                <div class="day-mini-graph-box" style="margin:8px 0;background:rgba(0,0,0,0.22);border-radius:8px;padding:6px 8px;border:1px solid rgba(255,255,255,0.06)">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+                                        <span style="font-size:10px;color:var(--muted);font-weight:600">📈 TREN PERTUMBUHAN</span>
+                                        <span style="font-size:10px;color:#a3e635" id="miniGraphLabel1">Benih (0&ndash;7 HST)</span>
+                                    </div>
+                                    <div class="day-mini-sparkline" id="miniGraphDay1" style="height:36px"></div>
+                                </div>
+                                <div class="day-leaf-image-box large-leaf-box" data-day="1" style="margin:10px 0;background:rgba(0,0,0,0.28);border-radius:10px;padding:10px;border:1px solid rgba(163,230,53,0.35);display:flex;flex-direction:column;gap:8px">
+                                    <div style="display:flex;justify-content:space-between;align-items:center">
+                                        <span style="font-size:11px;font-weight:700;display:flex;align-items:center;gap:5px;color:#bef264">
+                                            <span>📷</span> <span>Citra Fase Benih</span>
+                                        </span>
+                                        <button class="btn-card-upload-leaf ghost" type="button" data-day="1" style="font-size:10.5px;padding:3px 8px;border-radius:5px;cursor:pointer;font-weight:600">Ganti Foto</button>
+                                    </div>
+                                    <div class="leaf-big-img-wrap" style="width:100%;height:160px;border-radius:8px;overflow:hidden;background:#05140d;border:1px solid rgba(163,230,53,0.35);position:relative;display:flex;align-items:center;justify-content:center">
+                                        <img id="leafImgThumb1" src="" alt="Citra Benih" style="width:100%;height:100%;object-fit:cover;display:none">
+                                        <div id="leafThumbPlaceholder1" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:rgba(255,255,255,0.4);padding:12px;text-align:center">
+                                            <span style="font-size:34px">🌱</span>
+                                            <span style="font-size:11px;color:var(--muted)">Fase Benih</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="day-sensor-breakdown">
+                                    <div class="dsb-item"><span class="dsb-label">💧 Kel. Tanah:</span><b class="dsb-val" id="soilDay1">0 %</b></div>
+                                    <div class="dsb-item"><span class="dsb-label">🌡️ Suhu Udara:</span><b class="dsb-val" id="tempDay1">0.0 °C</b></div>
+                                    <div class="dsb-item"><span class="dsb-label">💨 Kel. Udara:</span><b class="dsb-val" id="humDay1">0 %</b></div>
+                                </div>
+                                <div style="display:flex;gap:6px;align-items:center">
+                                    <button class="btn btn-expand-vis" type="button" data-day="1" style="flex:1"><span>Analisis Detail Benih</span></button>
+                                    <button class="btn ghost small btn-card-delete" type="button" data-day="1" title="Hapus data kartu Benih" style="color:var(--bad)">🗑️ Hapus</button>
+                                </div>
+                            </div>
+
+                            <!-- Card 2: BIBIT (8-27 HST) -->
+                            <div class="lstm-day-card card-step-2" data-day="2" id="cardDay2">
+                                <div class="day-card-top-track">
+                                    <span class="day-step-indicator">FASE 2</span>
+                                    <div class="day-date-tag">
+                                        <b class="day-num-title">BIBIT</b>
+                                        <span class="day-subtag" id="daySub2">(11&ndash;27 HST)</span>
+                                    </div>
+                                    <span class="day-status-pill" id="pillDay2" style="background:rgba(100,116,139,0.18);color:#94a3b8">STANDBY</span>
+                                </div>
+                                <div class="day-hero-gauge">
+                                    <div class="gauge-ring-wrap">
+                                        <span class="day-pct-num" id="pctDay2">0%</span>
+                                        <small class="gauge-caption">Kematangan Bibit</small>
+                                    </div>
+                                </div>
+                                <div class="day-stage-visual">
+                                    <div class="day-icon-wrap" id="iconDay2"></div>
+                                    <span class="day-stage-name" id="stageDay2">Bibit</span>
+                                </div>
+                                <div class="day-mini-graph-box" style="margin:8px 0;background:rgba(0,0,0,0.22);border-radius:8px;padding:6px 8px;border:1px solid rgba(255,255,255,0.06)">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+                                        <span style="font-size:10px;color:var(--muted);font-weight:600">📈 TREN PERTUMBUHAN</span>
+                                        <span style="font-size:10px;color:#38bdf8" id="miniGraphLabel2">Bibit (8&ndash;27 HST)</span>
+                                    </div>
+                                    <div class="day-mini-sparkline" id="miniGraphDay2" style="height:36px"></div>
+                                </div>
+                                <div class="day-leaf-image-box large-leaf-box" data-day="2" style="margin:10px 0;background:rgba(0,0,0,0.28);border-radius:10px;padding:10px;border:1px solid rgba(56,189,248,0.35);display:flex;flex-direction:column;gap:8px">
+                                    <div style="display:flex;justify-content:space-between;align-items:center">
+                                        <span style="font-size:11px;font-weight:700;display:flex;align-items:center;gap:5px;color:#7dd3fc">
+                                            <span>📷</span> <span>Citra Fase Bibit</span>
+                                        </span>
+                                        <button class="btn-card-upload-leaf ghost" type="button" data-day="2" style="font-size:10.5px;padding:3px 8px;border-radius:5px;cursor:pointer;font-weight:600">Ganti Foto</button>
+                                    </div>
+                                    <div class="leaf-big-img-wrap" style="width:100%;height:160px;border-radius:8px;overflow:hidden;background:#05140d;border:1px solid rgba(56,189,248,0.35);position:relative;display:flex;align-items:center;justify-content:center">
+                                        <img id="leafImgThumb2" src="" alt="Citra Bibit" style="width:100%;height:100%;object-fit:cover;display:none">
+                                        <div id="leafThumbPlaceholder2" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:rgba(255,255,255,0.4);padding:12px;text-align:center">
+                                            <span style="font-size:34px">🌿</span>
+                                            <span style="font-size:11px;color:var(--muted)">Menunggu foto CNN Bibit</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="day-sensor-breakdown">
+                                    <div class="dsb-item"><span class="dsb-label">💧 Kel. Tanah:</span><b class="dsb-val" id="soilDay2">0 %</b></div>
+                                    <div class="dsb-item"><span class="dsb-label">🌡️ Suhu Udara:</span><b class="dsb-val" id="tempDay2">0.0 °C</b></div>
+                                    <div class="dsb-item"><span class="dsb-label">💨 Kel. Udara:</span><b class="dsb-val" id="humDay2">0 %</b></div>
+                                </div>
+                                <div style="display:flex;gap:6px;align-items:center">
+                                    <button class="btn btn-expand-vis" type="button" data-day="2" style="flex:1"><span>Analisis Detail Bibit</span></button>
+                                    <button class="btn ghost small btn-card-delete" type="button" data-day="2" title="Hapus data kartu Bibit" style="color:var(--bad)">🗑️ Hapus</button>
+                                </div>
+                            </div>
+
+                            <!-- Card 3: MENDEKATI PANEN (28-37 HST) -->
+                            <div class="lstm-day-card card-step-3" data-day="3" id="cardDay3">
+                                <div class="day-card-top-track">
+                                    <span class="day-step-indicator">FASE 3</span>
+                                    <div class="day-date-tag">
+                                        <b class="day-num-title">MENDEKATI PANEN</b>
+                                        <span class="day-subtag" id="daySub3">(28&ndash;37 HST)</span>
+                                    </div>
+                                    <span class="day-status-pill" id="pillDay3" style="background:rgba(100,116,139,0.18);color:#94a3b8">STANDBY</span>
+                                </div>
+                                <div class="day-hero-gauge">
+                                    <div class="gauge-ring-wrap">
+                                        <span class="day-pct-num" id="pctDay3">0%</span>
+                                        <small class="gauge-caption">Kematangan Fase 3</small>
+                                    </div>
+                                </div>
+                                <div class="day-stage-visual">
+                                    <div class="day-icon-wrap" id="iconDay3"></div>
+                                    <span class="day-stage-name" id="stageDay3">Mendekati Panen</span>
+                                </div>
+                                <div class="day-mini-graph-box" style="margin:8px 0;background:rgba(0,0,0,0.22);border-radius:8px;padding:6px 8px;border:1px solid rgba(255,255,255,0.06)">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+                                        <span style="font-size:10px;color:var(--muted);font-weight:600">📈 TREN PERTUMBUHAN</span>
+                                        <span style="font-size:10px;color:#facc15" id="miniGraphLabel3">Mendekati Panen</span>
+                                    </div>
+                                    <div class="day-mini-sparkline" id="miniGraphDay3" style="height:36px"></div>
+                                </div>
+                                <div class="day-leaf-image-box large-leaf-box" data-day="3" style="margin:10px 0;background:rgba(0,0,0,0.28);border-radius:10px;padding:10px;border:1px solid rgba(250,204,21,0.35);display:flex;flex-direction:column;gap:8px">
+                                    <div style="display:flex;justify-content:space-between;align-items:center">
+                                        <span style="font-size:11px;font-weight:700;display:flex;align-items:center;gap:5px;color:#fde047">
+                                            <span>📷</span> <span>Citra Mendekati Panen</span>
+                                        </span>
+                                        <button class="btn-card-upload-leaf ghost" type="button" data-day="3" style="font-size:10.5px;padding:3px 8px;border-radius:5px;cursor:pointer;font-weight:600">Ganti Foto</button>
+                                    </div>
+                                    <div class="leaf-big-img-wrap" style="width:100%;height:160px;border-radius:8px;overflow:hidden;background:#05140d;border:1px solid rgba(250,204,21,0.35);position:relative;display:flex;align-items:center;justify-content:center">
+                                        <img id="leafImgThumb3" src="" alt="Citra Mendekati Panen" style="width:100%;height:100%;object-fit:cover;display:none">
+                                        <div id="leafThumbPlaceholder3" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:rgba(255,255,255,0.4);padding:12px;text-align:center">
+                                            <span style="font-size:34px">🥬</span>
+                                            <span style="font-size:11px;color:var(--muted)">Fase 28&ndash;37 HST</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="day-sensor-breakdown">
+                                    <div class="dsb-item"><span class="dsb-label">💧 Kel. Tanah:</span><b class="dsb-val" id="soilDay3">0 %</b></div>
+                                    <div class="dsb-item"><span class="dsb-label">🌡️ Suhu Udara:</span><b class="dsb-val" id="tempDay3">0.0 °C</b></div>
+                                    <div class="dsb-item"><span class="dsb-label">💨 Kel. Udara:</span><b class="dsb-val" id="humDay3">0 %</b></div>
+                                </div>
+                                <div style="display:flex;gap:6px;align-items:center">
+                                    <button class="btn btn-expand-vis" type="button" data-day="3" style="flex:1"><span>Analisis Detail Fase 3</span></button>
+                                    <button class="btn ghost small btn-card-delete" type="button" data-day="3" title="Hapus data kartu Mendekati Panen" style="color:var(--bad)">🗑️ Hapus</button>
+                                </div>
+                            </div>
+
+                            <!-- Card 4: SIAP PANEN / MASA PANEN (38-42 HST) -->
+                            <div class="lstm-day-card card-step-4" data-day="4" id="cardDay4">
+                                <div class="day-card-top-track">
+                                    <span class="day-step-indicator">FASE 4</span>
+                                    <div class="day-date-tag">
+                                        <b class="day-num-title">SIAP PANEN</b>
+                                        <span class="day-subtag" id="daySub4">(38&ndash;42 HST)</span>
+                                    </div>
+                                    <span class="day-status-pill" id="pillDay4" style="background:rgba(100,116,139,0.18);color:#94a3b8">STANDBY</span>
+                                </div>
+                                <div class="day-hero-gauge">
+                                    <div class="gauge-ring-wrap">
+                                        <span class="day-pct-num" id="pctDay4">0%</span>
+                                        <small class="gauge-caption">Kematangan Panen</small>
+                                    </div>
+                                </div>
+                                <div class="day-stage-visual">
+                                    <div class="day-icon-wrap" id="iconDay4"></div>
+                                    <span class="day-stage-name" id="stageDay4">Masa Panen</span>
+                                </div>
+                                <div class="day-mini-graph-box" style="margin:8px 0;background:rgba(0,0,0,0.22);border-radius:8px;padding:6px 8px;border:1px solid rgba(255,255,255,0.06)">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+                                        <span style="font-size:10px;color:var(--muted);font-weight:600">📈 TREN PERTUMBUHAN</span>
+                                        <span style="font-size:10px;color:#4ade80" id="miniGraphLabel4">Siap Panen (42 HST)</span>
+                                    </div>
+                                    <div class="day-mini-sparkline" id="miniGraphDay4" style="height:36px"></div>
+                                </div>
+                                <div class="day-leaf-image-box large-leaf-box" data-day="4" style="margin:10px 0;background:rgba(0,0,0,0.28);border-radius:10px;padding:10px;border:1px solid rgba(34,197,94,0.35);display:flex;flex-direction:column;gap:8px">
+                                    <div style="display:flex;justify-content:space-between;align-items:center">
+                                        <span style="font-size:11px;font-weight:700;display:flex;align-items:center;gap:5px;color:#86efac">
+                                            <span>📷</span> <span>Citra Siap Panen</span>
+                                        </span>
+                                        <button class="btn-card-upload-leaf ghost" type="button" data-day="4" style="font-size:10.5px;padding:3px 8px;border-radius:5px;cursor:pointer;font-weight:600">Ganti Foto</button>
+                                    </div>
+                                    <div class="leaf-big-img-wrap" style="width:100%;height:160px;border-radius:8px;overflow:hidden;background:#05140d;border:1px solid rgba(34,197,94,0.35);position:relative;display:flex;align-items:center;justify-content:center">
+                                        <img id="leafImgThumb4" src="" alt="Citra Siap Panen" style="width:100%;height:100%;object-fit:cover;display:none">
+                                        <div id="leafThumbPlaceholder4" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:rgba(255,255,255,0.4);padding:12px;text-align:center">
+                                            <span style="font-size:34px">🌾</span>
+                                            <span style="font-size:11px;color:var(--muted)">Fase 38&ndash;42 HST</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="day-sensor-breakdown">
+                                    <div class="dsb-item"><span class="dsb-label">💧 Kel. Tanah:</span><b class="dsb-val" id="soilDay4">0 %</b></div>
+                                    <div class="dsb-item"><span class="dsb-label">🌡️ Suhu Udara:</span><b class="dsb-val" id="tempDay4">0.0 °C</b></div>
+                                    <div class="dsb-item"><span class="dsb-label">💨 Kel. Udara:</span><b class="dsb-val" id="humDay4">0 %</b></div>
+                                </div>
+                                <div style="display:flex;gap:6px;align-items:center">
+                                    <button class="btn btn-expand-vis" type="button" data-day="4" style="flex:1"><span>Analisis Detail Panen</span></button>
+                                    <button class="btn ghost small btn-card-delete" type="button" data-day="4" title="Hapus data kartu Siap Panen" style="color:var(--bad)">🗑️ Hapus</button>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- Row 3: Tabel Ringkasan Prediksi 4 Hari Ke Depan + Download Excel -->
+                    <article class="panel" aria-labelledby="h-lstm-table" style="margin-top:16px">
+                        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                            <div>
+                                <h2 id="h-lstm-table">Tabel Ringkasan Nilai LSTM Perhari (4 Hari Ke Depan)</h2>
+                                <p class="hint" style="font-size:12px;margin-top:2px">Prediksi harian selada keriting selama 4 hari ke depan dari hari aktif saat ini (Siklus 42 Hari)</p>
+                            </div>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                                <button class="btn ghost small" type="button" id="btnLstmTableExcel" style="border-color:#22c55e;color:#4ade80;font-weight:600">📊 Download Excel</button>
+                                <button class="btn ghost small" type="button" id="lstmTableRefresh">Perbarui Perhitungan</button>
+                            </div>
+                        </div>
+                        <div class="tablewrap lstm-summary-table" style="overflow-x:auto;margin-top:12px;border:1px solid var(--line);border-radius:8px">
+                            <table style="width:100%;min-width:720px;border-collapse:collapse;font-size:13px">
+                                <thead>
+                                    <tr style="background:var(--surface-2);color:var(--muted);text-align:left;border-bottom:1px solid var(--line)">
+                                        <th style="padding:10px 14px">Hari / Tanggal</th>
+                                        <th style="padding:10px 14px">Urutan</th>
+                                        <th style="padding:10px 14px">Est. HST</th>
+                                        <th style="padding:10px 14px">Kel. Tanah (%)</th>
+                                        <th style="padding:10px 14px">Suhu (&deg;C)</th>
+                                        <th style="padding:10px 14px">Kel. Udara (%)</th>
+                                        <th style="padding:10px 14px">Kesiapan Panen (%)</th>
+                                        <th style="padding:10px 14px">Tahap Perkembangan</th>
+                                        <th style="padding:10px 14px;text-align:center">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="lstmTableBody"></tbody>
+                            </table>
+                        </div>
+                    </article>
+
+                    <!-- Row 4: Kurva Longitudinal Perkembangan Kematangan (42 HST) -->
+                    <article class="panel" aria-labelledby="h-lstm-curve" style="margin-top:16px">
+                        <div class="panel-head">
+                            <h2 id="h-lstm-curve">Perkembangan Tingkat Kematangan sejak Awal Tanam</h2>
+                            <span class="label">Kurva Longitudinal (42 HST)</span>
+                        </div>
+                        <div class="longitudinal-chart" id="lstmLongChart">
+                            <p class="empty">Unggah foto CNN atau geser urutan hari untuk menampilkan kurva.</p>
+                        </div>
+                    </article>
+                </div>
+            </section>
+
+            <!-- ================= CNN ================= -->
+            <section class="page" id="p-cnn" hidden>
+                <div class="col" style="max-width:100%">
+                    <!-- CNN Top Header Banner matching Image 1 -->
+                    <article class="panel cnn-top-banner">
+                        <div class="cnn-banner-left">
+                            <h2 class="cnn-banner-title">
+                                <span class="cnn-emoji">🥬</span>
+                                CNN &mdash; Tingkat Kematangan Selada
+                            </h2>
+                            <p class="hint">Upload foto daun selada, sistem mengukur lebar daun dan memprediksi fase panen</p>
+                        </div>
+                        <div class="cnn-banner-right">
+                            <span class="status-pill-badge" id="cnnStatusBadge">
+                                <span class="dot-indicator yellow" id="cnnStatusDot"></span>
+                                <span id="cnnStatusText">STANDBY: Menunggu Citra</span>
+                            </span>
+                        </div>
+                    </article>
+
+                    <!-- Data Foto CNN yang Ditampung (Tersimpan Otomatis Meskipun Web Ditutup) -->
+                    <article class="panel" id="cnnStoredPhotosCard" style="margin-top:0;padding:12px 16px">
+                        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:0">
+                            <div>
+                                <h2 style="display:flex;align-items:center;gap:8px;font-size:15px">
+                                    <span>🖼️</span> Data Foto Ditampung (Hasil Upload CNN)
+                                </h2>
+                                <p class="hint" style="font-size:12px;margin-top:2px">Semua foto daun selada keriting yang dimasukkan otomatis dihitung &amp; tersimpan permanen saat web ditutup.</p>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                                <span class="pill" id="cnnStoredPhotosCount" style="--z:var(--ok)">0 Foto Tersimpan</span>
+                                <span id="cnnStoredPhotosGrid" style="font-size:12px;color:var(--muted);font-family:var(--f-mono)">Total: 0 (Valid: 0 · Ditolak: 0)</span>
+                                <button class="btn ghost small" type="button" id="btnCnnClearPhotos" style="color:var(--bad)" title="Hapus 1 foto terakhir dari daftar ditampung">🗑️ Hapus 1 Foto</button>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- Main 2-Column Grid matching Image 1 -->
+                    <div class="cnn-two-col-grid">
+                        <!-- Left Column: Upload Gambar & Dual Previews -->
+                        <article class="panel cnn-card-left">
+                            <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center">
+                                <h2 style="display:flex;align-items:center;gap:8px">
+                                    <span>🕹️</span> Upload Gambar
+                                </h2>
+                                <span class="label" style="font-size:11px">JPG / PNG</span>
+                            </div>
+
+                            <!-- Dropzone matching user screenshot -->
+                            <div class="cnn-upload-zone" id="cnnDropZone">
+                                <div class="cnn-cloud-icon">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                                    </svg>
+                                </div>
+                                <b>Klik untuk pilih foto selada</b>
+                                <p>JPG / PNG (Maks 10 MB)</p>
+                                <input type="file" id="cnnFileInput" accept="image/*" style="display:none">
+                            </div>
+
+                            <div id="cnnUploadPreview" style="display:none;margin-top:8px">
+                                <p class="msg" id="cnnUploadName" style="font-size:12px"></p>
+                            </div>
+
+                            <!-- Dual Preview: Gambar Asli & Segmentasi Daun side by side matching Image 1 -->
+                            <div class="cnn-dual-preview-row">
+                                <div class="cnn-preview-card">
+                                    <span class="preview-card-caption">Gambar asli</span>
+                                    <div class="preview-card-media" id="cnnOrigMedia">
+                                        <div class="preview-empty-state" id="cnnOrigPlaceholder">
+                                            <span class="preview-icon">📷</span>
+                                            <small>Belum ada foto</small>
+                                        </div>
+                                        <img id="cnnOrigImg" alt="Gambar asli" style="display:none">
+                                    </div>
+                                </div>
+                                <div class="cnn-preview-card">
+                                    <span class="preview-card-caption">Segmentasi daun</span>
+                                    <div class="preview-card-media" id="cnnSegMedia">
+                                        <div class="preview-empty-state" id="cnnSegPlaceholder">
+                                            <span class="preview-icon">🔬</span>
+                                            <small>Menunggu analisis</small>
+                                        </div>
+                                        <canvas id="cnnSegCanvas" style="display:none"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Semantic segmentation legend -->
+                            <div class="cnn-seg-legend-bar" id="cnnSegLegend">
+                                Warna segmentasi: <span style="color:#22c55e;font-weight:600">hijau</span> sehat &bull; 
+                                <span style="color:#eab308;font-weight:600">kuning</span> menguning &bull; 
+                                <span style="color:#b45309;font-weight:600">cokelat</span> nekrosis &bull; 
+                                <span style="color:#ef4444;font-weight:600">merah</span> bercak gelap &bull; 
+                                <span style="color:#38bdf8;font-weight:600">biru</span> lubang
+                            </div>
+
+                            <div class="cnn-action-toolbar">
+                                <button class="btn ghost small" type="button" id="cnnCamCapture" style="flex:1">📷 Ambil dari ESP32-CAM</button>
+                                <button class="btn ghost small" type="button" id="cnnReset" style="color:var(--bad)">Hapus</button>
+                            </div>
+                        </article>
+
+                        <!-- Right Column: AI Agronomy Intelligence & Validasi Morfologi (Desain Eksklusif Kelompok 6) -->
+                        <article class="panel cnn-card-right">
+                            <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                                <h2 style="display:flex;align-items:center;gap:8px">
+                                    <span>🔬</span> Prediksi Tingkat Kematangan &amp; Validasi
+                                </h2>
+                                <span class="pill-stage" id="cnnStageBadge">Standby</span>
+                            </div>
+
+                            <!-- Baris Atas: Kiri (Identifikasi Spesies + Lebar Daun) | Kanan (Grafik Indeks Tinggi) -->
+                            <div class="cnn-biometric-header-grid">
+                                <div class="cnn-bio-left-col" style="display:flex;flex-direction:column;gap:12px">
+                                    <!-- Box 1 (Kiri Atas): Identifikasi Spesies -->
+                                    <div class="cnn-bio-stamp-card" id="cnnValidationBox">
+                                        <div class="bio-stamp-top">
+                                            <span class="bio-stamp-tag">IDENTIFIKASI SPESIES</span>
+                                            <span class="bio-stamp-badge">AI BIO-VISION</span>
+                                        </div>
+                                        <div class="bio-species-name" id="cnnSpeciesResult">Menunggu Citra Daun...</div>
+                                        <div class="bio-similarity-row">
+                                            <span class="bio-sim-label">Indeks Tinggi :</span>
+                                            <b class="bio-sim-num" id="cnnSimilarityIndex">-- cm</b>
+                                        </div>
+                                    </div>
+
+                                    <!-- Box 2 (Kiri Bawah): Lebar Daun -->
+                                    <div class="cnn-caliper-card">
+                                        <div class="caliper-card-top">
+                                            <span class="caliper-tag">LEBAR DAUN</span>
+                                            <span class="caliper-target-chip">Ideal: 15 cm</span>
+                                        </div>
+                                        <div class="caliper-val-hero" id="cnnLeafWidthVal">-- cm</div>
+                                        <div class="caliper-formula-pill" id="cnnLeafWidthCalc">0 px &divide; 40 px/cm = 0.00 cm</div>
+                                    </div>
+                                </div>
+
+                                <!-- Box 3 (Kanan): Grafik Batang Indeks Tinggi -->
+                                <div class="cnn-sim-chart-card">
+                                    <div class="bio-stamp-top" style="margin-bottom:6px">
+                                        <span class="bio-stamp-tag">GRAFIK INDEKS TINGGI (CM)</span>
+                                        <span class="caliper-target-chip">Ideal: 18 cm</span>
+                                    </div>
+                                    <div id="cnnSimilarityBarChart" style="width:100%;flex:1;display:flex;align-items:center"></div>
+                                </div>
+                            </div>
+
+                            <!-- Warning banner jika bukan selada keriting -->
+                            <div id="cnnNonLettuceAlert" class="msg err" style="display:none;margin-bottom:14px;padding:12px 14px;border-radius:10px;border-left:4px solid #ef4444">
+                                <b style="font-size:13px;display:flex;align-items:center;gap:6px">⛔ DITOLAK: Objek Bukan Tanaman Selada Keriting</b>
+                                <p id="cnnRejectReason" style="font-size:12px;margin:4px 0 0;line-height:1.5">Sistem CNN ini hanya menerima citra tanaman selada keriting (Lactuca sativa var. crispa). Pola klorofil, tekstur keriting daun, atau bentuk daun tidak sesuai.</p>
+                            </div>
+
+                            <!-- DIAGRAM BATANG PROBABILITAS PROFESIONAL (SVG Gridlines & Clean Bars) -->
+                            <div class="cnn-barchart-container">
+                                <div class="barchart-meta-header">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+                                        <b>Diagram Batang Probabilitas Fase Pertumbuhan (CNN)</b>
+                                        <span class="label" style="font-size:10.5px;color:#22c55e;background:rgba(34,197,94,0.12);padding:2px 8px;border-radius:999px">Siklus 42 HST</span>
+                                    </div>
+                                    <small class="hint" style="font-size:11.5px;margin:3px 0 8px;display:block">Distribusi probabilitas 4 fase berurutan (Benih &rarr; Bibit &rarr; Mendekati Panen &rarr; Masa Panen):</small>
+                                </div>
+                                <div id="cnnProbChartSvg" style="width:100%;min-height:215px"></div>
+                            </div>
+                        </article>
+                    </div>
+
+                    <!-- Deteksi Hama & Penyakit matching Image 1 -->
+                    <article class="panel cnn-pest-card" style="margin-top:16px">
+                        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center">
+                            <h2 style="display:flex;align-items:center;gap:8px">
+                                <span>👾</span> Deteksi Hama &amp; Penyakit
+                            </h2>
+                            <span class="pill-stage" id="cnnPestBadge" style="background:#1e293b;color:var(--muted)">Standby</span>
+                        </div>
+                        <div class="bars" id="cnnPestBars">
+                            <!-- Populated dynamically by cnn_page.js -->
+                        </div>
+                        <p class="hint" style="margin-top:10px;font-size:12px">⚠️ Analisis visual berbasis segmentasi warna semantik dan deteksi diskontinuitas daun selada.</p>
+                    </article>
+
+                    <!-- Perbandingan Parameter Tanaman vs Standar Ideal Siap Panen (Desain Modern Khas Kelompok 6) -->
+                    <article class="panel cnn-comparison-card" style="margin-top:16px">
+                        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
+                            <div>
+                                <h2 style="display:flex;align-items:center;gap:8px">
+                                    <span>📊</span> Perbandingan Parameter Tanaman vs Standar Ideal Siap Panen
+                                </h2>
+                                <p class="hint" style="font-size:12.5px;margin-top:3px">
+                                    Desain Agronomi Pintar Kelompok 6 &bull; Membandingkan Parameter Riil Selada dengan Standar Acuan Jurnal
+                                </p>
+                            </div>
+                            <span class="label" style="color:#38bdf8;font-weight:600;font-size:12px;letter-spacing:normal">Standar Agronomi Selada Keriting</span>
+                        </div>
+
+                        <p class="empty" id="cnnCompEmpty" style="padding:28px 16px;text-align:center">
+                            📷 Diagram batang perbandingan parameter hanya muncul setelah foto <b>tanaman selada keriting</b> dimasukkan dan lolos analisis CNN.
+                        </p>
+
+                        <div id="cnnCompActiveWrap" hidden>
+                            <!-- Legend Desain Kelompok 6 -->
+                            <div class="comp-chart-legend">
+                                <span class="legend-entry"><i class="sq-purple" style="background:linear-gradient(135deg,#6366f1,#8b5cf6)"></i> Tanaman Saat Ini (Kelompok 6)</span>
+                                <span class="legend-entry"><i class="sq-green" style="background:linear-gradient(135deg,#10b981,#059669)"></i> Standar Ideal Siap Panen (Jurnal)</span>
+                            </div>
+
+                            <!-- Grouped Comparison Chart Container -->
+                            <div class="comp-chart-canvas-wrap" id="cnnComparisonChart">
+                                <!-- Rendered by cnn_page.js -->
+                            </div>
+
+                            <!-- 5 KPI Agronomic Scorecards with Delta Badges (Keunggulan Desain Kelompok 6) -->
+                            <div class="comp-kpi-grid" id="cnnCompKpiGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px;margin-top:16px">
+                                <div class="comp-kpi-card" id="kpiSoil">
+                                    <span class="kpi-label">💧 Kel. Tanah</span>
+                                    <b class="kpi-val" id="kpiSoilVal">0 %</b>
+                                    <small class="kpi-ideal">Ideal: 70%</small>
+                                    <span class="kpi-delta" id="kpiSoilDelta">0% (Standby)</span>
+                                </div>
+                                <div class="comp-kpi-card" id="kpiHum">
+                                    <span class="kpi-label">💨 Kel. Udara</span>
+                                    <b class="kpi-val" id="kpiHumVal">0 %</b>
+                                    <small class="kpi-ideal">Ideal: 70%</small>
+                                    <span class="kpi-delta" id="kpiHumDelta">0% (Standby)</span>
+                                </div>
+                                <div class="comp-kpi-card" id="kpiWidth">
+                                    <span class="kpi-label">📐 Lebar Daun</span>
+                                    <b class="kpi-val" id="kpiWidthVal">0.0 cm</b>
+                                    <small class="kpi-ideal">Ideal: 15.0 cm</small>
+                                    <span class="kpi-delta" id="kpiWidthDelta">0% (Standby)</span>
+                                </div>
+                                <div class="comp-kpi-card" id="kpiGreen">
+                                    <span class="kpi-label">🌿 Warna Daun</span>
+                                    <b class="kpi-val" id="kpiGreenVal">0 %</b>
+                                    <small class="kpi-ideal">Ideal: 85% Hijau</small>
+                                    <span class="kpi-delta" id="kpiGreenDelta">0% (Standby)</span>
+                                </div>
+                                <div class="comp-kpi-card" id="kpiReady">
+                                    <span class="kpi-label">🎯 Kesiapan Panen</span>
+                                    <b class="kpi-val" id="kpiReadyVal">0 %</b>
+                                    <small class="kpi-ideal">Ideal: 100%</small>
+                                    <span class="kpi-delta" id="kpiReadyDelta">0% (Standby)</span>
+                                </div>
+                            </div>
+
+                            <!-- Tabel Data Prediksi Perbandingan (Data Foto yang Diupload Disusun Parameter Agronomi) -->
+                            <div style="margin-top:16px">
+                                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+                                    <div>
+                                        <b style="font-size:13px;color:var(--fg)">📋 Tabel Data Prediksi Perbandingan Parameter</b>
+                                        <span class="hint" style="display:block;font-size:11.5px;margin-top:2px">Data foto selada keriting yang diupload vs Standar Ideal Siap Panen (Tanah 70% &bull; Udara 70% &bull; Daun 15.0 cm &bull; Warna 85% &bull; Siap 100%)</span>
+                                    </div>
+                                    <button class="btn ghost small" type="button" id="btnCnnCompPredExcel" style="border-color:#22c55e;color:#4ade80;font-weight:600">📊 Download Excel</button>
+                                </div>
+                                <div class="tablewrap" style="overflow-x:auto;border:1px solid var(--line);border-radius:8px">
+                                    <table class="db-recent-table" id="cnnCompPredTable" style="width:100%;min-width:860px;border-collapse:collapse;font-size:12.5px">
+                                        <thead>
+                                            <tr style="background:var(--surface-2);color:var(--muted);text-align:left;border-bottom:1px solid var(--line)">
+                                                <th style="padding:9px 10px">No</th>
+                                                <th style="padding:9px 10px">Foto Diupload</th>
+                                                <th style="padding:9px 10px">Kelembapan Tanah (%)</th>
+                                                <th style="padding:9px 10px">Kelembapan Udara (%)</th>
+                                                <th style="padding:9px 10px">Lebar Daun (cm)</th>
+                                                <th style="padding:9px 10px">Warna Daun (%)</th>
+                                                <th style="padding:9px 10px">Kesiapan Panen (%)</th>
+                                                <th style="padding:9px 10px">Status &amp; Prediksi</th>
+                                                <th style="padding:9px 10px;text-align:center">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="cnnCompPredBody">
+                                            <tr><td colspan="9" style="text-align:center;padding:18px;color:var(--muted)">Menunggu analisis citra CNN...</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- Tabel Data Hasil Foto yang Diupload dari CNN (di bawah Perbandingan Parameter) -->
+                    <article class="panel" id="cnnUploadedCompCard" style="margin-top:16px">
+                        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                            <div>
+                                <h2 style="display:flex;align-items:center;gap:8px">
+                                    <span>📑</span> Tabel Data Foto yang Diupload dari CNN
+                                </h2>
+                                <p class="hint" style="font-size:12.5px;margin-top:3px">Riwayat parameter foto selada keriting yang diunggah dan dibandingkan terhadap standar ideal siap panen.</p>
+                            </div>
+                            <button class="btn ghost small" type="button" id="btnCnnUploadedExcel" style="border-color:#22c55e;color:#4ade80;font-weight:600">📊 Download Excel</button>
+                        </div>
+                        <div class="tablewrap" style="overflow-x:auto;margin-top:12px;border:1px solid var(--line);border-radius:8px;max-height:320px;overflow-y:auto">
+                            <table class="db-recent-table" id="cnnUploadedCompTable" style="width:100%;min-width:860px;border-collapse:collapse;font-size:12.5px">
+                                <thead>
+                                    <tr style="background:var(--surface-2);color:var(--muted);text-align:left;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2">
+                                        <th style="padding:10px 12px">No</th>
+                                        <th style="padding:10px 12px">Waktu Upload</th>
+                                        <th style="padding:10px 12px">Nama Foto</th>
+                                        <th style="padding:10px 12px">Kel. Tanah</th>
+                                        <th style="padding:10px 12px">Kel. Udara</th>
+                                        <th style="padding:10px 12px">Lebar Daun</th>
+                                        <th style="padding:10px 12px">Warna Hijau</th>
+                                        <th style="padding:10px 12px">Kesiapan</th>
+                                        <th style="padding:10px 12px">Fase &amp; Status</th>
+                                        <th style="padding:10px 12px;text-align:center">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cnnUploadedCompBody">
+                                    <tr><td colspan="10" style="text-align:center;padding:22px;color:var(--muted)">Belum ada foto yang diupload dari CNN. Data foto yang diunggah akan tampil dan tersimpan otomatis di sini.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </article>
+
+                    <!-- Tabel Data Positif & Negatif Validasi Citra CNN -->
+                    <article class="panel cnn-posneg-card" id="cnnPosNegCard" style="margin-top:16px">
+                        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+                            <div>
+                                <h2 style="display:flex;align-items:center;gap:8px">
+                                    <span>📋</span> Tabel Data Positif &amp; Negatif (Validasi Citra CNN)
+                                </h2>
+                                <p class="hint" style="font-size:12.5px;margin-top:3px">
+                                    Otomatis mencatat setiap foto yang dimasukkan: <b>Positif</b> (Selada Keriting diterima) dan <b>Negatif</b> (bukan selada keriting / ditolak).
+                                </p>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                                <span class="pill" id="cnnPosCount" style="--z:var(--ok)">✅ 0 Positif</span>
+                                <span class="pill" id="cnnNegCount" style="--z:var(--bad)">⛔ 0 Negatif</span>
+                                <div class="seg" id="cnnPosNegFilter" role="group" aria-label="Filter data CNN">
+                                    <button type="button" data-f="all" aria-pressed="true">Semua</button>
+                                    <button type="button" data-f="pos" aria-pressed="false">Positif</button>
+                                    <button type="button" data-f="neg" aria-pressed="false">Negatif</button>
+                                </div>
+                                <button class="btn ghost small" type="button" id="btnCnnPosNegExcel" style="border-color:#22c55e;color:#4ade80;font-weight:600">📊 Download Excel</button>
+                                <button class="btn ghost small" type="button" id="cnnPosNegClear" style="color:var(--bad)">Hapus Log</button>
+                            </div>
+                        </div>
+                        <div class="tablewrap" style="overflow-x:auto;margin-top:12px;border:1px solid var(--line);border-radius:8px;max-height:340px;overflow-y:auto">
+                            <table class="db-recent-table" id="cnnPosNegTable" style="width:100%;min-width:740px;border-collapse:collapse;font-size:13px">
+                                <thead>
+                                    <tr style="background:var(--surface-2);color:var(--muted);text-align:left;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2">
+                                        <th style="padding:10px 12px">No</th>
+                                        <th style="padding:10px 12px">Waktu</th>
+                                        <th style="padding:10px 12px">Nama Foto</th>
+                                        <th style="padding:10px 12px">Kategori</th>
+                                        <th style="padding:10px 12px">Hasil Identifikasi</th>
+                                        <th style="padding:10px 12px">Kemiripan</th>
+                                        <th style="padding:10px 12px">Detail / Alasan</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cnnPosNegBody">
+                                    <tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted)">Belum ada data uji Positif atau Negatif. Masukkan foto di atas untuk mencatat hasil validasi CNN.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </article>
+
+                </div>
+            </section>
+
+            <!-- ================= HISTORY ================= -->
+            <section class="page" id="p-history" hidden>
+                <div class="col" style="max-width:100%">
+                    <article class="panel">
+                        <div class="panel-head" style="display:block">
+                            <h2 style="margin:0 0 4px;font-size:20px">History</h2>
+                            <p class="hint" style="margin:0;font-size:13px">Riwayat data asli yang dikumpulkan setiap pengambilan data &amp; hasil analisis CNN</p>
+                        </div>
+
+                        <!-- Toolbar: Cari + Export CSV + Hapus -->
+                        <div class="hist-toolbar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0">
+                            <div style="flex:1;min-width:220px">
+                                <input type="text" id="histSearch" placeholder="Cari..." style="width:100%;padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--fg);font-size:13px" autocomplete="off">
+                            </div>
+                            <button class="btn" type="button" id="histExportXlsx" style="background:#10b981;color:#fff;border-color:#10b981;font-weight:600;display:inline-flex;align-items:center;gap:6px;padding:9px 16px;cursor:pointer">
+                                <span>📊</span> Export Excel
+                            </button>
+                            <button class="btn ghost" type="button" id="histExportCsv" style="border-color:#84cc16;color:#a3e635;font-weight:600;display:inline-flex;align-items:center;gap:6px;padding:9px 14px;cursor:pointer">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px" aria-hidden="true">
+                                    <path d="M12 5v14M5 12l7 7 7-7"/>
+                                </svg>
+                                Export CSV
+                            </button>
+                            <button class="btn ghost" type="button" id="histSnapshotBtn" style="display:inline-flex;align-items:center;gap:6px;padding:9px 14px;cursor:pointer">
+                                <span>📸</span> Ambil Gambar
+                            </button>
+                            <button class="btn ghost" type="button" id="histRefreshBtn" title="Segarkan semua data & tampilan web" style="display:inline-flex;align-items:center;gap:6px;padding:9px 14px;cursor:pointer">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                                Refresh
+                            </button>
+                            <button class="btn ghost" type="button" id="histClear" style="display:inline-flex;align-items:center;gap:6px;padding:9px 14px;cursor:pointer">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px" aria-hidden="true">
+                                    <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                </svg>
+                                Hapus
+                            </button>
+                        </div>
+
+                        <!-- Data Table -->
+                        <div class="tablewrap" style="overflow-x:auto;margin-top:10px;border:1px solid var(--line);border-radius:8px">
+                            <table style="width:100%;min-width:900px;border-collapse:collapse;font-size:13px" id="histTable">
+                                <thead>
+                                    <tr style="border-bottom:1px solid var(--line);text-align:left;background:var(--surface-2);color:var(--muted)">
+                                        <th style="padding:12px 14px;font-weight:600">Timestamp (Tanggal &amp; Jam)</th>
+                                        <th style="padding:12px 14px;font-weight:600">HST</th>
+                                        <th style="padding:12px 14px;font-weight:600">Soil (%)</th>
+                                        <th style="padding:12px 14px;font-weight:600">Suhu (&deg;C)</th>
+                                        <th style="padding:12px 14px;font-weight:600">Kelembapan (%)</th>
+                                        <th style="padding:12px 14px;font-weight:600">Pompa</th>
+                                        <th style="padding:12px 14px;font-weight:600">Mode</th>
+                                        <th style="padding:12px 14px;font-weight:600">Hasil LSTM</th>
+                                        <th style="padding:12px 14px;font-weight:600">Hasil CNN</th>
+                                        <th style="padding:12px 14px;font-weight:600;text-align:center">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="histTableBody">
+                                    <tr>
+                                        <td colspan="10" style="text-align:center;padding:36px 14px;color:var(--muted)">Belum ada data asli yang dikumpulkan.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Footer Counter -->
+                        <div style="margin-top:14px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                            <span id="histCount">Menampilkan 0 dari 0 data.</span>
+                            <div id="histPagination" style="display:none;gap:6px">
+                                <button class="btn ghost small" type="button" id="histPrev">&larr; Sebelumnya</button>
+                                <span id="histPageNum" style="align-self:center;font-size:12px">1</span>
+                                <button class="btn ghost small" type="button" id="histNext">Selanjutnya &rarr;</button>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+            </section>
+
+            <!-- ================= PENGATURAN ================= -->
+            <section class="page" id="p-pengaturan" hidden>
+                <div class="col" style="max-width:100%">
+                    <!-- Banner Pengaturan Sistem (Desain Eksklusif Kelompok 6) -->
+                    <article class="panel settings-top-banner">
+                        <div class="settings-banner-left">
+                            <h2 style="display:flex;align-items:center;gap:10px">
+                                <span style="font-size:22px">⚙️</span>
+                                <div>
+                                    <span style="display:block;font-size:18px">Pusat Operasional &amp; Parameter Sistem</span>
+                                    <span class="hint" style="font-size:12px;margin:2px 0 0">Konfigurasi parameter otomatisasi IoT, pengiriman laporan Gmail, dan ambang batas agronomi</span>
+                                </div>
+                            </h2>
+                        </div>
+                        <div class="settings-banner-right" style="display:flex;align-items:center;gap:8px;margin-left:auto">
+                            <div class="system-status-indicator-card">
+                                <span class="dot-indicator green"></span>
+                                <div class="ssi-text">
+                                    <b>Sistem Berjalan Optimal</b>
+                                    <small>IoT Node ESP32 &bull; RTDB Aktif</small>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- Row 1: Email Laporan Gmail & IP ESP32-CAM (Desain Grid Modern) -->
+                    <div class="settings-deck-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:16px;margin-top:16px">
+                        <!-- Card 1: Email Laporan Gmail -->
+                        <article class="panel settings-deck-card">
+                            <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center">
+                                <h2 style="display:flex;align-items:center;gap:8px;font-size:15px">
+                                    <span style="color:#38bdf8">✉️</span> Email Tujuan Laporan
+                                </h2>
+                                <span class="label" style="font-size:10.5px;color:#38bdf8;background:rgba(56,189,248,0.1);padding:2px 8px;border-radius:999px">GMAIL API / CM</span>
+                            </div>
+                            <p class="hint" style="font-size:12px;margin:6px 0 14px">Hasil inspeksi tanaman, ringkasan sensor, dan prediksi LSTM akan otomatis diarahkan ke email ini.</p>
+                            
+                            <!-- Alamat Email Penerima 1 (Utama) -->
+                            <div class="settings-field-group">
+                                <label class="label" style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">ALAMAT EMAIL PENERIMA 1 (UTAMA)</label>
+                                <div class="settings-input-wrapper" style="margin-top:6px">
+                                    <svg class="siw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                                    <input type="email" id="setReportEmail" placeholder="yahyailham897@gmail.com" value="yahyailham897@gmail.com" autocomplete="email">
+                                </div>
+                            </div>
+
+                            <!-- Alamat Email Penerima 2 (Tambahan 1) -->
+                            <div class="settings-field-group" style="margin-top:10px">
+                                <label class="label" style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">ALAMAT EMAIL PENERIMA 2 (TAMBAHAN)</label>
+                                <div class="settings-input-wrapper" style="margin-top:6px">
+                                    <svg class="siw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                                    <input type="email" id="setReportEmail2" placeholder="mhdhafidz36998@gmail.com" value="mhdhafidz36998@gmail.com" autocomplete="email">
+                                </div>
+                            </div>
+
+                            <!-- Alamat Email Penerima 3 (Tambahan 2) -->
+                            <div class="settings-field-group" style="margin-top:10px">
+                                <label class="label" style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">ALAMAT EMAIL PENERIMA 3 (TAMBAHAN)</label>
+                                <div class="settings-input-wrapper" style="margin-top:6px">
+                                    <svg class="siw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                                    <input type="email" id="setReportEmail3" placeholder="jaudahdariah86@gmail.com" value="jaudahdariah86@gmail.com" autocomplete="email">
+                                </div>
+                            </div>
+                            
+                            <!-- Mode Pengiriman Otomatis & Manual -->
+                            <div class="settings-field-group" style="margin-top:12px">
+                                <label class="label" style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">METODE PENGIRIMAN DATA LAPANGAN</label>
+                                <div style="display:flex;gap:10px;margin-top:6px">
+                                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--fg);cursor:pointer">
+                                        <input type="checkbox" id="chkAutoReport" checked>
+                                        <span>Sinkronisasi Otomatis saat data masuk</span>
+                                    </label>
+                                </div>
+                                <small class="hint" style="font-size:10.5px;margin-top:2px;display:block">Tersedia opsi pengiriman manual via tombol Gmail Web dan otomatis saat data sensor baru diterima.</small>
+                            </div>
+                            
+                            <div style="display:flex;gap:10px;margin-top:16px;align-items:center">
+                                <button class="btn btn-save-action" type="button" id="btnSaveReportEmail">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                                    Simpan Alamat
+                                </button>
+                                <button class="btn ghost" type="button" id="btnOpenTemplateSettings" style="font-size:12.5px">
+                                    📄 Buka Template Laporan
+                                </button>
+                            </div>
+                        </article>
+
+                        <!-- Card 2: Tentang Sistem & Spesifikasi Platform Lengkap (Pengganti IP Default Kamera) -->
+                        <article class="panel settings-deck-card">
+                            <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                                <h2 style="display:flex;align-items:center;gap:8px;font-size:15px">
+                                    <span style="color:#22c55e">🌿</span> Tentang Sistem
+                                </h2>
+                                <span class="label" style="font-size:10.5px;color:#22c55e;background:rgba(34,197,94,0.12);padding:2px 8px;border-radius:999px">KELOMPOK 6 &bull; BOTANIC SYNC</span>
+                            </div>
+                            <p class="hint" style="font-size:12px;margin:6px 0 12px">
+                                Platform Smart Farming IoT, Computer Vision (CNN), dan TimeDistributed LSTM untuk pemantauan budidaya Selada Keriting secara realtime dan permanen di Firebase Cloud.
+                            </p>
+                            <dl class="about-spec-list">
+                                <dt>Aplikasi</dt>
+                                <dd>Smart Farming Selada Keriting (Botanic Sync v3)</dd>
+                                <dt>Tim Pengembang</dt>
+                                <dd>Kelompok 6 &bull; Teknik &amp; Riset IoT Pertanian Presisi</dd>
+                                <dt>Komoditas</dt>
+                                <dd>Selada Keriting (<i>Lactuca sativa var. crispa</i>) &mdash; Tolak non-selada pada CNN</dd>
+                                <dt>Siklus Tanaman</dt>
+                                <dd>42 Hari Panen: Benih (1&ndash;10 HST) &rarr; Bibit (11&ndash;24 HST) &rarr; Mendekati Panen (25&ndash;34 HST) &rarr; Masa Panen (35&ndash;42 HST)</dd>
+                                <dt>Dataset Master</dt>
+                                <dd>Terstruktur berurutan dengan Timestamp &amp; HST (Target Master: 1.664 data permanen)</dd>
+                                <dt>Perangkat Keras</dt>
+                                <dd>ESP32 + Sensor Kelembapan Tanah, DHT22 (Suhu &amp; Udara), Relay Pompa, Kamera ESP32-CAM</dd>
+                                <dt>Cloud &amp; Backup</dt>
+                                <dd>Firebase RTDB (smart-farming-selada) + Auto-Backup Atomik Lokal, IndexedDB &amp; Ekspor Python (.py)</dd>
+                            </dl>
+                        </article>
+                    </div>
+
+                    <!-- Card Pengaturan Kalender Tanam & Kunci HST Otomatis -->
+                    <article class="panel settings-deck-card" id="setPlantCard" style="margin-top:16px">
+                        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                            <div>
+                                <h2 style="display:flex;align-items:center;gap:8px;font-size:15px">
+                                    <span>📅</span> Kalender Tanam &amp; Kunci Umur Tanaman (HST Otomatis)
+                                </h2>
+                                <p class="hint" style="font-size:12px;margin:3px 0 0">Atur tanggal tanam sekali di sini dan kunci agar tidak rawan bergeser. Umur HST &amp; fase tanaman otomatis bertambah setiap hari dan tersinkron ke Dashboard, LSTM, serta tabel Cloud.</p>
+                            </div>
+                            <span class="pill" id="setPlantLockBadge" style="--z:var(--ok)">🔒 Terkunci · Berjalan Otomatis</span>
+                        </div>
+                        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;margin-top:12px;align-items:end">
+                            <div>
+                                <label class="label" for="setPlantDate" style="font-size:11px;display:block;margin-bottom:6px">TANGGAL MULAI TANAM</label>
+                                <input type="date" id="setPlantDate" style="width:100%;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--fg)">
+                            </div>
+                            <div>
+                                <label class="label" for="setHarvestDay" style="font-size:11px;display:block;margin-bottom:6px">TARGET PANEN (HARI)</label>
+                                <input type="number" id="setHarvestDay" min="20" max="90" value="42" style="width:100%;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--fg)">
+                            </div>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                                <button class="btn" type="button" id="btnSavePlantDate" style="background:#10b981;border-color:#10b981;color:#fff;font-weight:600">🔒 Simpan &amp; Kunci HST</button>
+                                <button class="btn ghost small" type="button" id="btnUnlockPlantDate">🔓 Buka Kunci</button>
+                            </div>
+                        </div>
+                        <p class="msg good" id="setHstPreview" style="margin-top:10px;font-size:12.5px">Umur aktif saat ini: 11 HST &bull; Fase Bibit (otomatis bertambah harian).</p>
+                    </article>
+
+                    <!-- Row 2: Nilai Standar & Ambang Batas Logika Sensor (Lengkap dengan Kondisi Kering, Normal, & Basah) -->
+                    <article class="panel" style="margin-top:16px">
+                        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                            <div>
+                                <h2 style="display:flex;align-items:center;gap:8px;font-size:16px">
+                                    <span>📐</span> Nilai Standar &amp; Ambang Batas Logika Sensor
+                                </h2>
+                                <p class="hint" style="font-size:12.5px;margin-top:3px">
+                                    Logika kendali aktuator pompa air &amp; klasifikasi kondisi mikroklimat selada keriting (Lengkap Kering, Normal, dan Basah):
+                                </p>
+                            </div>
+                            <span class="label" style="font-size:11px;color:#22c55e">Standar Agronomi Selada</span>
+                        </div>
+
+                        <!-- 3-Column Threshold Matrix (Tanah, Udara, Suhu) dengan Status Basah -->
+                        <div class="threshold-matrix-3col" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:14px">
+                            <!-- 1. Kelembapan Tanah (Soil Moisture) -->
+                            <div class="th-zone-card soil-card">
+                                <div class="th-zone-header">
+                                    <span class="th-icon">🌱</span>
+                                    <div>
+                                        <b class="th-title">Kelembapan Tanah</b>
+                                        <small class="th-sub">Soil Moisture Sensor (Logika Pompa)</small>
+                                    </div>
+                                </div>
+                                <div class="th-status-list">
+                                    <div class="th-status-row dry">
+                                        <span class="th-badge-dot red"></span>
+                                        <div class="th-status-info">
+                                            <b>&lt; 65% : Kering</b>
+                                            <small>Pompa Air Menyala Otomatis (Irigasi Aktif)</small>
+                                        </div>
+                                    </div>
+                                    <div class="th-status-row normal">
+                                        <span class="th-badge-dot green"></span>
+                                        <div class="th-status-info">
+                                            <b>65% &ndash; 78% : Ideal / Normal</b>
+                                            <small>Pompa Air Mati (Kelembapan Optimal Akar)</small>
+                                        </div>
+                                    </div>
+                                    <div class="th-status-row wet">
+                                        <span class="th-badge-dot blue"></span>
+                                        <div class="th-status-info">
+                                            <b>&gt; 78% : Basah / Lembab Tinggi</b>
+                                            <small>Pompa Air Mati (Waspada Kejenuhan Akar)</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 2. Kelembapan Udara (DHT22 Sensor) -->
+                            <div class="th-zone-card hum-card">
+                                <div class="th-zone-header">
+                                    <span class="th-icon">💧</span>
+                                    <div>
+                                        <b class="th-title">Kelembapan Udara</b>
+                                        <small class="th-sub">DHT22 Relative Humidity (%RH)</small>
+                                    </div>
+                                </div>
+                                <div class="th-status-list">
+                                    <div class="th-status-row dry">
+                                        <span class="th-badge-dot red"></span>
+                                        <div class="th-status-info">
+                                            <b>&lt; 60% : Udara Kering</b>
+                                            <small>Laju transpirasi tinggi, stomata berisiko menutup</small>
+                                        </div>
+                                    </div>
+                                    <div class="th-status-row normal">
+                                        <span class="th-badge-dot green"></span>
+                                        <div class="th-status-info">
+                                            <b>60% &ndash; 80% : Ideal / Normal</b>
+                                            <small>Transpirasi seimbang, fotosintesis prima</small>
+                                        </div>
+                                    </div>
+                                    <div class="th-status-row wet">
+                                        <span class="th-badge-dot blue"></span>
+                                        <div class="th-status-info">
+                                            <b>&gt; 80% : Sangat Lembab / Basah</b>
+                                            <small>Waspada risiko serangan jamur &amp; busuk daun</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 3. Suhu Udara Lingkungan (DHT22 Sensor) -->
+                            <div class="th-zone-card temp-card">
+                                <div class="th-zone-header">
+                                    <span class="th-icon">🌡️</span>
+                                    <div>
+                                        <b class="th-title">Suhu Lingkungan</b>
+                                        <small class="th-sub">DHT22 Ambient Temperature (&deg;C)</small>
+                                    </div>
+                                </div>
+                                <div class="th-status-list">
+                                    <div class="th-status-row cold">
+                                        <span class="th-badge-dot cyan"></span>
+                                        <div class="th-status-info">
+                                            <b>&lt; 18&deg;C : Dingin</b>
+                                            <small>Metabolisme &amp; laju pertumbuhan melambat</small>
+                                        </div>
+                                    </div>
+                                    <div class="th-status-row normal">
+                                        <span class="th-badge-dot green"></span>
+                                        <div class="th-status-info">
+                                            <b>18&deg;C &ndash; 28&deg;C : Optimal</b>
+                                            <small>Pertumbuhan daun renyah &amp; klorofil maksimal</small>
+                                        </div>
+                                    </div>
+                                    <div class="th-status-row hot">
+                                        <span class="th-badge-dot red"></span>
+                                        <div class="th-status-info">
+                                            <b>&gt; 28&deg;C : Panas</b>
+                                            <small>Risiko bolting (kuncup dini) &amp; daun berasa pahit</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- Row 3: Konfigurasi Lanjutan Sistem (Firebase, Zona, Tampilan) -->
+                    <div class="grid" style="margin-top:16px">
+                        <div class="col">
+                            <article class="panel">
+                                <div class="panel-head">
+                                    <h2>Sumber data Firebase</h2>
+                                </div>
+                                <div class="field">
+                                    <div class="t"><b>URL Firebase</b><span>Alamat Realtime Database (JSON).</span></div>
+                                    <div class="ctl"><input type="text" id="setUrl" autocomplete="off" spellcheck="false"><button class="btn ghost" type="button" id="testBtn">Uji koneksi</button></div>
+                                </div>
+                                <p class="msg" id="testMsg" role="status"></p>
+                                <div class="field">
+                                    <div class="t"><b>Interval pembaruan</b><span>Seberapa sering dashboard membaca data.</span></div>
+                                    <div class="ctl"><select id="setPoll">
+                                            <option value="1000">1 detik</option>
+                                            <option value="2000" selected>2 detik</option>
+                                            <option value="5000">5 detik</option>
+                                        </select></div>
+                                </div>
+                                <div class="field">
+                                    <div class="t"><b>Data grafik realtime</b><span>Jumlah pembacaan sensor untuk grafik realtime.</span></div>
+                                    <div class="ctl"><select id="setFetchN">
+                                            <option value="60" selected>60 data (1 menit)</option>
+                                            <option value="300">300 data (5 menit)</option>
+                                            <option value="600">600 data (10 menit)</option>
+                                            <option value="2000">Semua data grafik terbaru</option>
+                                        </select></div>
+                                </div>
+                            </article>
+
+                            <article class="panel">
+                                <div class="panel-head">
+                                    <h2>Batas zona tanah</h2>
+                                </div>
+                                <div class="field">
+                                    <div class="t"><b>Kering di bawah</b><span>Acuan: ≤ 65% tanah kering, pompa ON.</span></div>
+                                    <div class="ctl"><input type="number" id="setDry" min="1" max="98" step="1" value="65"><span>%</span></div>
+                                </div>
+                                <div class="field">
+                                    <div class="t"><b>Basah di atas</b><span>Acuan: ≥ 78% tanah basah, pompa OFF.</span></div>
+                                    <div class="ctl"><input type="number" id="setWet" min="2" max="99" step="1" value="78"><span>%</span></div>
+                                </div>
+                                <p class="msg" id="zoneMsg" role="status">Mengubah batas hanya mengubah tampilan dan peringatan di dashboard.</p>
+                            </article>
+                        </div>
+
+                        <aside class="col">
+                            <article class="panel">
+                                <div class="panel-head">
+                                    <h2>Tampilan</h2>
+                                </div>
+                                <div class="field">
+                                    <div class="t"><b>Satuan suhu</b></div>
+                                    <div class="ctl"><select id="setUnit">
+                                            <option value="C">Celsius (°C)</option>
+                                            <option value="F">Fahrenheit (°F)</option>
+                                        </select></div>
+                                </div>
+                                <div class="field">
+                                    <div class="t"><b>Format jam</b></div>
+                                    <div class="ctl"><select id="setClock">
+                                            <option value="24">24 jam</option>
+                                            <option value="12">12 jam</option>
+                                        </select></div>
+                                </div>
+                                <div class="field">
+                                    <div class="t"><b>Tema</b></div>
+                                    <div class="ctl"><select id="setTheme">
+                                            <option value="system">Ikuti perangkat</option>
+                                            <option value="light">Terang</option>
+                                            <option value="dark">Gelap</option>
+                                        </select></div>
+                                </div>
+                            </article>
+
+                            <article class="panel">
+                                <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center">
+                                    <h2>Backup &amp; Data Tersimpan</h2>
+                                    <span class="label" style="font-size:10.5px;color:#10b981;background:rgba(16,185,129,0.12);padding:2px 8px;border-radius:999px">AUTO-BACKUP AKTIF</span>
+                                </div>
+                                <p class="hint">Setiap data sensor, CNN, LSTM, dan tabel permanen otomatis dibackup ke IndexedDB browser, server lokal, dan Firebase Cloud sehingga tetap aman bila web rusak atau terhapus.</p>
+                                <p class="msg" id="backupStatusMsg" style="margin-top:8px;font-size:12px">Backup otomatis siap.</p>
+                                <div class="toolbar" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+                                    <button class="btn small" type="button" id="btnBackupNow">💾 Backup Sekarang</button>
+                                    <button class="btn ghost small" type="button" id="btnBackupPy" style="border-color:#38bdf8;color:#38bdf8">🐍 Unduh Python (.py)</button>
+                                    <button class="btn ghost small" type="button" id="btnBackupDownload">⬇️ Unduh (.json)</button>
+                                    <button class="btn ghost small" type="button" id="btnBackupRestore">♻️ Pulihkan Backup</button>
+                                </div>
+                            </article>
+                        </aside>
+                    </div>
+                </div>
+            </section>
+
+        </div><!-- .main -->
+    </div><!-- .shell -->
+
+    <!-- ================= MODAL DETAIL VISUALISASI LSTM (Perbesar Visualisasi) ================= -->
+    <div class="lstm-detail-modal-backdrop" id="lstmDetailModalBackdrop" hidden>
+        <div class="lstm-detail-dialog" role="dialog" aria-labelledby="lstmDetailTitle">
+            <div class="lstm-detail-header">
+                <div>
+                    <h2 id="lstmDetailTitle" style="display:flex;align-items:center;gap:8px;font-size:16px;color:#38bdf8">
+                        <span>🔍</span> <span id="lstmModalDayTitle">Detail Prediksi Hari +1</span>
+                    </h2>
+                    <p class="hint" id="lstmModalDaySub" style="font-size:12px;margin-top:2px">Estimasi perkembangan agronomis dan kesiapan panen selada</p>
+                </div>
+                <button class="modal-close-btn" type="button" id="btnCloseLstmModalTop" aria-label="Tutup modal">&times;</button>
+            </div>
+            <div class="lstm-detail-body">
+                <!-- Hero visual & percent -->
+                <div class="lstm-modal-hero-card">
+                    <div class="lmh-icon" id="lstmMdlIcon">🌱</div>
+                    <div class="lmh-info">
+                        <span class="lmh-stage-badge" id="lstmMdlStageBadge">Masa Pertumbuhan</span>
+                        <div class="lmh-pct" id="lstmMdlPct">0% Kesiapan Panen</div>
+                        <p class="lmh-date" id="lstmMdlDate">Estimasi Tanggal: --</p>
+                    </div>
+                </div>
+
+                <!-- Parameter grid -->
+                <!-- Showcase Citra Daun Besar di Dalam Modal Analisis Detail -->
+                <div class="lstm-modal-leaf-card large-modal-leaf-card" style="margin:14px 0;background:rgba(0,0,0,0.35);border-radius:12px;padding:14px;border:1px solid rgba(34,197,94,0.35);display:flex;flex-direction:column;gap:12px">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                        <div style="display:flex;align-items:center;gap:8px">
+                            <span style="font-size:13px;font-weight:700;color:#86efac;display:flex;align-items:center;gap:6px">
+                                <span>📷</span> <span>Citra Daun Selada Terverifikasi</span>
+                            </span>
+                            <span id="lstmMdlLeafDayBadge" class="badge" style="font-size:11px;background:rgba(34,197,94,0.25);color:#4ade80;padding:2px 8px;border-radius:6px;font-weight:700;border:1px solid rgba(34,197,94,0.4)">H+1</span>
+                        </div>
+                        <button type="button" id="btnMdlUploadLeaf" class="btn" style="font-size:12px;padding:7px 14px;display:flex;align-items:center;gap:6px;background:linear-gradient(135deg, #10b981 0%, #059669 100%);color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;box-shadow:0 2px 10px rgba(16,185,129,0.35)">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                            <span>Ganti Foto Daun Hari Ini</span>
+                        </button>
+                    </div>
+
+                    <!-- Banner Citra Daun Besar (Tinggi 240px) -->
+                    <div class="modal-big-leaf-wrap" style="width:100%;height:240px;border-radius:10px;overflow:hidden;background:#05140d;border:1.5px solid rgba(34,197,94,0.4);position:relative;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 20px rgba(0,0,0,0.6)">
+                        <img id="lstmMdlLeafImg" src="" alt="Citra Daun Modal" style="width:100%;height:100%;object-fit:cover;display:none;transition:transform .3s ease">
+                        <div id="lstmMdlLeafPlaceholder" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:rgba(255,255,255,0.4);padding:20px;text-align:center">
+                            <span style="font-size:52px;filter:drop-shadow(0 4px 10px rgba(0,0,0,0.7))">🌿</span>
+                            <span style="font-size:12.5px;color:var(--muted)">Belum ada citra daun khusus untuk hari ini.<br><b style="color:#4ade80">Klik tombol "Ganti Foto Daun Hari Ini" di atas untuk mengunggah.</b></span>
+                        </div>
+                        <!-- Overlay Status & Lebar Daun di Bawah Gambar -->
+                        <div style="position:absolute;bottom:8px;left:8px;right:8px;background:rgba(5,20,13,0.9);backdrop-filter:blur(6px);padding:8px 12px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;border:1px solid rgba(34,197,94,0.35);box-shadow:0 2px 10px rgba(0,0,0,0.5)">
+                            <div style="display:flex;align-items:center;gap:7px">
+                                <span style="width:8px;height:8px;border-radius:50%;background:#22c55e;display:inline-block;box-shadow:0 0 8px #22c55e"></span>
+                                <span id="lstmMdlLeafStatus" style="font-size:11.5px;color:#cbd5e1">Foto daun khusus terverifikasi &amp; tersimpan.</span>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+
+                <div class="lstm-modal-params-grid">
+                    <div class="lmp-item">
+                        <span class="lmp-lbl">💧 Kelembapan Tanah</span>
+                        <b class="lmp-val" id="lstmMdlSoil">0 %</b>
+                        <small class="lmp-sub">Ideal: 65% - 78%</small>
+                    </div>
+                    <div class="lmp-item">
+                        <span class="lmp-lbl">🌡️ Suhu Udara</span>
+                        <b class="lmp-val" id="lstmMdlTemp">0.0 °C</b>
+                        <small class="lmp-sub">Ideal: 24°C - 28°C</small>
+                    </div>
+                    <div class="lmp-item">
+                        <span class="lmp-lbl">💨 Kelembapan Udara</span>
+                        <b class="lmp-val" id="lstmMdlHum">0 %</b>
+                        <small class="lmp-sub">Ideal: 60% - 80%</small>
+                    </div>
+
+                </div>
+
+                <!-- Mini trend visualization SVG -->
+                <div class="lstm-modal-chart-card">
+                    <div class="lmcc-head">
+                        <b>Grafik Tren Kesiapan 4 Hari</b>
+                        <span class="label">Proyeksi Progresif</span>
+                    </div>
+                    <div class="lmcc-svg-wrap" id="lstmMdlChartWrap">
+                        <!-- Rendered by lstm_page.js -->
+                    </div>
+                </div>
+
+                <!-- Agronomic recommendation card -->
+                <div class="lstm-modal-recom-card">
+                    <b>📋 Rekomendasi Tindakan Agronomi:</b>
+                    <p id="lstmMdlRecomText" style="font-size:12.5px;margin:6px 0 0;line-height:1.6;color:var(--fg)">
+                        Kondisi tanaman dalam fase pertumbuhan optimal. Pertahankan kelembapan tanah di atas 65% dan pastikan sirkulasi udara baik.
+                    </p>
+                </div>
+            </div>
+            <div class="lstm-detail-footer">
+                <button class="btn ghost" type="button" id="btnCloseLstmModalBottom">Tutup</button>
+            </div>
+        </div>
+    </div>
+    <!-- ================= MODAL TEMPLATE LAPORAN GMAIL (Desain Sertifikat Inspeksi Agronomi - Kelompok 6) ================= -->
+    <div class="report-modal-backdrop" id="reportModalBackdrop" hidden>
+        <div class="report-modal-dialog cert-style-dialog" role="dialog" aria-labelledby="reportModalTitle">
+            <!-- Certificate Header with Kelompok 6 Emblem -->
+            <div class="report-modal-header cert-header">
+                <div class="cert-header-left">
+                    <div class="cert-emblem-wrap">
+                        <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:28px;height:28px" aria-hidden="true">
+                            <circle cx="18" cy="18" r="16" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1.5"/>
+                            <path d="M18 7C14 7 11 9 11 12C9 12 7 14 7 17C7 20 9 22 11 23C10 25 11 27 13 28C15 29 17 29 18 29C19 29 21 29 23 28C25 27 26 25 25 23C27 22 29 20 29 17C29 14 27 12 25 12C25 9 22 7 18 7Z" stroke="#4ade80" stroke-width="1.4"/>
+                            <circle cx="18" cy="27" r="2" fill="#38bdf8"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="cert-doc-tag">DOKUMEN RESMI AGRO-IOT &bull; KELOMPOK 6</div>
+                        <h2 id="reportModalTitle" class="cert-doc-title">
+                            Lembar Laporan Monitoring &amp; AI Selada Keriting
+                        </h2>
+                    </div>
+                </div>
+                <div class="cert-header-right">
+                    <div class="cert-id-chip">DOC ID: #K6-SELADA-LIVE</div>
+                    <button class="modal-close-btn" type="button" id="btnCloseModalTop" aria-label="Tutup modal">&times;</button>
+                </div>
+            </div>
+
+            <div class="report-modal-body cert-body">
+                <!-- Baris Atas: Executive Verification & Telemetry Summary Deck -->
+                <div class="cert-summary-deck">
+                    <!-- Kartu 1: Foto Tanaman & Validasi Biometrik -->
+                    <div class="cert-subcard cert-photo-subcard">
+                        <div class="subcard-header">
+                            <span class="subcard-icon">📷</span>
+                            <b>INSPEKSI CITRA DAUN SELADA</b>
+                        </div>
+                        <div class="report-thumb-area cert-thumb-wrap" id="reportThumbArea">
+                            <span class="empty-thumb-label" id="reportThumbLabel">Belum ada foto tanaman (Pilih di tab CNN)</span>
+                            <img id="reportThumbImg" alt="Foto Tanaman" style="display:none">
+                            <div class="cert-photo-overlay-tag">VERIFIKASI: Lactuca sativa</div>
+                        </div>
+                    </div>
+
+                    <!-- Kartu 2: Telemetri Sensor ESP32 Realtime -->
+                    <div class="cert-subcard cert-telemetry-subcard">
+                        <div class="subcard-header">
+                            <span class="subcard-icon">📊</span>
+                            <b>TELEMETRI SENSOR ESP32 REALTIME</b>
+                        </div>
+                        <div class="cert-sensor-tiles-grid">
+                            <div class="cst-tile temp">
+                                <span class="cst-label">🌡️ Suhu Udara</span>
+                                <b class="cst-val" id="repTemp">-- °C</b>
+                                <small class="cst-hint">Standar: 18°C–28°C</small>
+                            </div>
+                            <div class="cst-tile hum">
+                                <span class="cst-label">💧 Kelembapan Udara</span>
+                                <b class="cst-val" id="repHum">-- %</b>
+                                <small class="cst-hint">Standar: 60%–80%</small>
+                            </div>
+                            <div class="cst-tile soil">
+                                <span class="cst-label">🌱 Kelembapan Tanah</span>
+                                <b class="cst-val" id="repSoil">-- %</b>
+                                <small class="cst-hint">Optimal: 65%–78%</small>
+                            </div>
+                        </div>
+                        <div class="cert-meta-row" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between">
+                            <span>Status Irigasi: Pompa Otomatis</span>
+                            <span>Target Siklus: 42 Hari HST</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Baris Bawah: Editor Catatan Laporan Formal Gmail -->
+                <div class="cert-editor-card" style="margin-top:14px">
+                    <div class="report-card-meta cert-editor-head">
+                        <div style="display:flex;align-items:center;gap:6px">
+                            <span style="color:#22c55e">📝</span>
+                            <b>Draf Catatan Laporan Resmi (Bisa Diedit Manual):</b>
+                        </div>
+                        <span class="report-date-badge cert-timestamp" id="reportTimestampDisplay">Kamis, 05 November 2026 pukul 00.00.00 WIB</span>
+                    </div>
+                    <p class="hint" style="font-size:11.5px;margin:4px 0 8px">Teks ini akan otomatis dimasukkan ke dalam draf email Gmail dosen/asisten saat tombol kirim diklik:</p>
+                    <textarea class="report-editor-textarea cert-textarea" id="reportTextContent" rows="10" spellcheck="false"></textarea>
+                </div>
+            </div>
+
+            <!-- Certificate Action Footer -->
+            <div class="report-modal-footer cert-footer">
+                <button class="btn ghost cert-btn-copy" type="button" id="btnCopyReportText">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                    <span>Salin Teks Laporan</span>
+                </button>
+                <div style="display:flex;gap:10px">
+                    <button class="btn btn-gmail-send cert-btn-gmail" type="button" id="btnSendGmailAction">
+                        <svg viewBox="0 0 24 24" fill="currentColor" style="width:16px;height:16px"><path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
+                        <span>Buka di Gmail Web</span>
+                    </button>
+                    <button class="btn ghost" type="button" id="btnCloseModalBottom">✕ Tutup</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= MODAL PERBESAR GAMBAR GALERI KAMERA ================= -->
+    <div class="cam-zoom-modal-backdrop" id="camZoomModal" hidden>
+        <div class="cam-zoom-dialog" role="dialog" aria-labelledby="camZoomTitle">
+            <div class="cam-zoom-header">
+                <span id="camZoomTitle" style="font-weight:600;font-size:14px">Pratinjau Gambar (.jpeg)</span>
+                <div style="display:flex;gap:8px;align-items:center">
+                    <button class="btn ghost small" type="button" id="camZoomOut">−</button>
+                    <button class="btn ghost small" type="button" id="camZoomPct" title="Klik untuk 100%" style="font-family:var(--f-mono);font-size:12px;min-width:52px;text-align:center">100%</button>
+                    <button class="btn ghost small" type="button" id="camZoomIn">+</button>
+                    <button class="btn small" type="button" id="camZoomDownload" style="background:#10b981;border-color:#10b981;color:#fff">💾 Simpan .jpeg</button>
+                    <button class="modal-close-btn" type="button" id="camZoomClose" aria-label="Tutup">&times;</button>
+                </div>
+            </div>
+            <div class="cam-zoom-stage" id="camZoomStage">
+                <img id="camZoomImg" alt="Pratinjau gambar diperbesar">
+            </div>
+        </div>
+    </div>
+
+    <div id="toasts"></div>
+
+    <!-- Scripts -->
+    <script src="js/lib/xlsx.js"></script>
+    <script src="js/lib/snapshot.js"></script>
+    <!-- Modul halaman harus dimuat SEBELUM script.js agar terdaftar di SeladaModules -->
+    <script src="js/pages/lstm_page.js"></script>
+    <script src="js/pages/cnn_page.js"></script>
+    <script src="js/pages/history_page.js"></script>
+    <script src="script.js"></script>
+</body>
+
+</html>
