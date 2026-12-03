@@ -40,19 +40,48 @@ def _read_json_safe(path):
         return None
 
 
+def captured_file_path(custom_path=None):
+    return custom_path or os.path.join(C.CACHE_DIR, "captured_permanen.json")
+
+
+def load_captured_local(custom_path=None):
+    """Baca daftar baris permanen dari captured_permanen.json dengan aman."""
+    path = captured_file_path(custom_path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def save_captured_local(rows, custom_path=None, max_rows=MAX_CAPTURED_ROWS):
+    """Tulis daftar baris permanen secara atomik ke captured_permanen.json."""
+    path = captured_file_path(custom_path)
+    clean_rows = list(rows or [])[:max_rows]
+    with _lock:
+        _atomic_write_json(path, clean_rows)
+    return path
+
+
 def _merge_captured_lists(*lists):
     merged = {}
+    seen_ts = set()
     for lst in lists:
         if not isinstance(lst, list):
             continue
         for row in lst:
             if not isinstance(row, dict):
                 continue
-            key = str(row.get("fbKey") or row.get("id") or "")
+            key = str(row.get("fbKey") or row.get("id") or row.get("ts") or "")
+            ts_key = str(row.get("ts") or "")
             if not key:
                 continue
-            if key not in merged:
-                merged[key] = row
+            if key in merged or (ts_key and ts_key in seen_ts):
+                continue
+            merged[key] = row
+            if ts_key:
+                seen_ts.add(ts_key)
     out = list(merged.values())
     out.sort(key=lambda r: float(r.get("t") or 0), reverse=True)
     return out[:MAX_CAPTURED_ROWS]
@@ -154,9 +183,16 @@ def sync_captured(rows, reason="captured"):
     return save_backup(
         {"capturedRows": list(rows or [])},
         reason=reason,
-        force_rolling=(reason in ("captured", "clear")),
+        force_rolling=(reason in ("captured", "auto_10m", "manual", "clear")),
         preserve_captured=(reason != "delete" and reason != "clear"),
     )
+
+
+def persist_captured_permanen(rows, custom_path=None, reason="captured"):
+    """Simpan atomik ke backend/cache/captured_permanen.json sekaligus sinkronkan ke backup."""
+    clean_rows = list(rows or [])[:MAX_CAPTURED_ROWS]
+    save_captured_local(clean_rows, custom_path=custom_path, max_rows=MAX_CAPTURED_ROWS)
+    return sync_captured(clean_rows, reason=reason)
 
 
 def list_rolling_backups():
