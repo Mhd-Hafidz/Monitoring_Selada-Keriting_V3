@@ -240,12 +240,9 @@
                                     <span>☁️</span> Pengambilan Data Asli Permanen Cloud (Firebase)
                                     <span class="cloud-cap-badge" id="cloudCapBadge">0 Data</span>
                                 </h2>
-                                <p class="hint" style="font-size:12px;margin-top:3px">Data sensor asli dari ESP32 dikunci permanen ke Firebase Cloud &amp; digabung berurutan ke file Master lengkap dengan Timestamp dan HST.</p>
+                                <p class="hint" style="font-size:12px;margin-top:3px">Sinkronisasi real-time otomatis setiap 10 menit (600 detik) langsung dari Firebase ke Cloud Permanen &amp; file lokal Master lengkap dengan Timestamp WIB dan HST.</p>
                             </div>
                             <div class="cloud-toolbar-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                                <button class="btn" type="button" id="btnCapturePermanent" style="background:#10b981;border-color:#10b981;color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:6px">
-                                    <span>📥</span> Ambil Data
-                                </button>
                                 <button class="btn ghost small" type="button" id="btnDownloadExcel" style="border-color:#22c55e;color:#4ade80;display:inline-flex;align-items:center;gap:6px;font-weight:600">
                                     <span>📊</span> Download Excel (Master)
                                 </button>
@@ -260,24 +257,52 @@
                                 </button>
                             </div>
                         </div>
-                        <div class="tablewrap" style="overflow-x:auto;max-height:360px;overflow-y:auto;scroll-behavior:smooth;margin-top:12px;border:1px solid var(--line);border-radius:8px">
+
+                        <!-- Indikator Status Sinkronisasi Otomatis 10 Menit (Last Sync + Countdown + Ambil Sekarang) -->
+                        <div class="cloud-autosync-bar" id="cloudAutoSyncBar" role="status" aria-live="polite">
+                            <div class="cas-left">
+                                <span class="cas-status-pill" id="cloudSyncStatusPill" data-state="ok">
+                                    <span class="cas-dot" id="cloudSyncDot"></span>
+                                    <span id="cloudSyncStatusText">Auto-Sync 10 Menit Aktif</span>
+                                </span>
+                                <span class="cas-meta">
+                                    <span class="cas-lbl">Last Sync:</span>
+                                    <b class="cas-val" id="cloudLastSyncText">Belum ada</b>
+                                </span>
+                                <span class="cas-meta">
+                                    <span class="cas-lbl">Berikutnya:</span>
+                                    <span class="cas-timer-chip" id="cloudNextCountdownChip" title="Hitung mundur menuju pengambilan otomatis berikutnya (600 detik)">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                        <b id="cloudNextCountdown">10:00</b>
+                                    </span>
+                                </span>
+                            </div>
+                            <div class="cas-right">
+                                <button class="btn cas-btn-capture" type="button" id="btnCapturePermanent" title="Tarik & simpan data asli terkini dari Firebase sekarang di luar jadwal 10 menit">
+                                    <span>⚡</span>
+                                    <span id="btnCapturePermanentText">Ambil Sekarang</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="tablewrap" id="cloudCapturedTableWrap" style="overflow-x:auto;max-height:360px;overflow-y:auto;scroll-behavior:smooth;margin-top:10px;border:1px solid var(--line);border-radius:8px">
                             <table class="db-recent-table cloud-master-table" id="cloudCapturedTable" style="width:100%;border-collapse:collapse;font-size:12px">
                                 <thead>
                                     <tr style="background:var(--surface-2);color:var(--muted);text-align:left;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2">
                                         <th>No</th>
-                                        <th>Timestamp</th>
+                                        <th>Timestamp (WIB)</th>
                                         <th>HST</th>
                                         <th>Tanah (%)</th>
                                         <th>Suhu (&deg;C)</th>
                                         <th>Udara (%)</th>
                                         <th>Pompa</th>
-                                        <th>Hasil / Fase</th>
+                                        <th>Hasil / Fase &amp; Siklus</th>
                                         <th>Sensor Terakhir</th>
                                         <th style="text-align:center">Aksi</th>
                                     </tr>
                                 </thead>
                                 <tbody id="cloudCapturedBody">
-                                    <tr><td colspan="10" style="text-align:center;padding:24px;color:var(--muted)">Belum ada data asli yang dikumpulkan ke Firebase Cloud. Klik tombol <b>"Ambil Data"</b> untuk menyimpan data sensor secara permanen.</td></tr>
+                                    <tr><td colspan="10" style="text-align:center;padding:24px;color:var(--muted)">Belum ada data asli yang dikumpulkan ke Firebase Cloud. Sistem akan mengambil otomatis setiap 10 menit atau klik <b>"Ambil Sekarang"</b>.</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -400,7 +425,7 @@
                                     </tr>
                                 </thead>
                                 <tbody id="dbRecentTableBody">
-                                    <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted)">Belum ada data asli yang dikumpulkan. Klik tombol <b>"Ambil Data"</b> pada tabel Pengambilan Data Asli Permanen Cloud di atas.</td></tr>
+                                    <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted)">Belum ada data asli yang dikumpulkan. Klik tombol <b>"Ambil Sekarang"</b> pada tabel Pengambilan Data Asli Permanen Cloud di atas.</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -1300,7 +1325,34 @@
                     <article class="panel">
                         <div class="panel-head" style="display:block">
                             <h2 style="margin:0 0 4px;font-size:20px">History</h2>
-                            <p class="hint" style="margin:0;font-size:13px">Riwayat data asli yang dikumpulkan setiap pengambilan data &amp; hasil analisis CNN</p>
+                            <p class="hint" style="margin:0;font-size:13px">Riwayat data asli permanen Cloud (otomatis bertambah setiap 10 menit / 600 detik) &amp; hasil analisis CNN</p>
+                        </div>
+
+                        <!-- Indikator Status Sinkronisasi Otomatis 10 Menit di Halaman History -->
+                        <div class="cloud-autosync-bar" id="histAutoSyncBar" role="status" aria-live="polite" style="margin-top:12px">
+                            <div class="cas-left">
+                                <span class="cas-status-pill" id="histSyncStatusPill" data-state="ok">
+                                    <span class="cas-dot" id="histSyncDot"></span>
+                                    <span id="histSyncStatusText">Auto-Sync 10 Menit Aktif</span>
+                                </span>
+                                <span class="cas-meta">
+                                    <span class="cas-lbl">Last Sync:</span>
+                                    <b class="cas-val" id="histLastSyncText">Belum ada</b>
+                                </span>
+                                <span class="cas-meta">
+                                    <span class="cas-lbl">Berikutnya:</span>
+                                    <span class="cas-timer-chip" id="histNextCountdownChip">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                        <b id="histNextCountdown">10:00</b>
+                                    </span>
+                                </span>
+                            </div>
+                            <div class="cas-right">
+                                <button class="btn cas-btn-capture" type="button" id="histCaptureNowBtn" title="Tarik & simpan data asli terkini dari Firebase sekarang">
+                                    <span>⚡</span>
+                                    <span id="histCaptureNowText">Ambil Sekarang</span>
+                                </button>
+                            </div>
                         </div>
 
                         <!-- Toolbar: Cari + Export CSV + Hapus -->
