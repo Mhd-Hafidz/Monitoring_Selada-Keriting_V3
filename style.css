@@ -4227,3 +4227,181 @@ label.btn { display: inline-block; cursor: pointer; }
     font-size: 10.8px;
     padding: 2px 6px;
 }
+
+/* =========================================================
+   AUTO-SYNC 10 MENIT (600 DETIK) STATUS BAR & CYCLE BADGES
+   ========================================================= */
+.cloud-autosync-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    margin-top: 12px;
+    padding: 9px 13px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+    border: 1px solid rgba(34, 197, 94, 0.28);
+}
+
+.cloud-autosync-bar .cas-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+}
+
+.cloud-autosync-bar .cas-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.cas-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.38);
+    color: #34d399;
+    white-space: nowrap;
+}
+
+.cas-status-pill .cas-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 6px rgba(16, 185, 129, 0.75);
+    animation: livePulse 2s infinite;
+}
+
+.cas-status-pill[data-state="syncing"] {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #38bdf8;
+}
+.cas-status-pill[data-state="syncing"] .cas-dot {
+    background: #38bdf8;
+    box-shadow: 0 0 6px rgba(56, 189, 248, 0.8);
+}
+
+.cas-status-pill[data-state="error"] {
+    background: rgba(234, 179, 8, 0.15);
+    border-color: rgba(234, 179, 8, 0.45);
+    color: #facc15;
+}
+.cas-status-pill[data-state="error"] .cas-dot {
+    background: #eab308;
+    box-shadow: 0 0 6px rgba(234, 179, 8, 0.75);
+    animation: none;
+}
+
+:root[data-theme="light"] .cas-status-pill {
+    color: #047857;
+    background: rgba(16, 185, 129, 0.15);
+}
+:root[data-theme="light"] .cas-status-pill[data-state="syncing"] {
+    color: #0369a1;
+}
+:root[data-theme="light"] .cas-status-pill[data-state="error"] {
+    color: #a16207;
+}
+
+.cas-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.cas-meta .cas-val {
+    font-family: var(--f-mono);
+    font-size: 11.8px;
+    font-weight: 600;
+    color: var(--fg);
+}
+
+.cas-timer-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 7px;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #38bdf8;
+    font-family: var(--f-mono);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+:root[data-theme="light"] .cas-timer-chip {
+    color: #0284c7;
+    background: rgba(2, 132, 199, 0.10);
+}
+
+.cas-btn-capture {
+    background: #10b981;
+    border-color: #10b981;
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 12px;
+    padding: 7px 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(16, 185, 129, 0.28);
+    transition: background .15s, transform .15s, opacity .15s;
+}
+.cas-btn-capture:hover:not(:disabled) {
+    background: #059669;
+    border-color: #059669;
+    transform: translateY(-1px);
+}
+.cas-btn-capture:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+.sync-cycle-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-family: var(--f-mono);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    margin-left: 4px;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+.sync-cycle-chip.auto {
+    background: rgba(56, 189, 248, 0.13);
+    border: 1px solid rgba(56, 189, 248, 0.34);
+    color: #7dd3fc;
+}
+.sync-cycle-chip.manual {
+    background: rgba(168, 85, 247, 0.14);
+    border: 1px solid rgba(168, 85, 247, 0.36);
+    color: #d8b4fe;
+}
+:root[data-theme="light"] .sync-cycle-chip.auto { color: #0369a1; }
+:root[data-theme="light"] .sync-cycle-chip.manual { color: #7e22ce; }
+
+@keyframes cloudRowFlash {
+    0%   { background: rgba(16, 185, 129, 0.28); }
+    100% { background: transparent; }
+}
+.cloud-row-fresh {
+    animation: cloudRowFlash 2.6s ease-out;
+}
