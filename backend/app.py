@@ -82,8 +82,10 @@ def firebase_of(b):
 @app.get("/api/health")
 def health():
     import numpy
-    return ok({"status": "ok", "local": not CAM.is_vercel(), "time": datetime.now(timezone.utc).isoformat(), "numpy": numpy.__version__,
-               "default_firebase": C.DEFAULT_FIREBASE_URL, "config": {"window_hours": C.WINDOW_HOURS, "horizon_hours": C.HORIZON_HOURS}})
+    return ok({"status": "ok", "local": not CAM.is_vercel(), "serverless": bool(CAM.is_vercel() or C.IS_SERVERLESS),
+               "time": datetime.now(timezone.utc).isoformat(), "numpy": numpy.__version__,
+               "default_firebase": C.DEFAULT_FIREBASE_URL,
+               "config": {"window_hours": C.WINDOW_HOURS, "horizon_hours": C.HORIZON_HOURS, "auto_capture_interval_sec": C.AUTO_CAPTURE_INTERVAL_SEC}})
 
 
 @app.post("/api/sensor/latest")
@@ -183,11 +185,25 @@ def cache_reset():
 
 # ---------- Data Pengambilan Permanen Cloud (maks 2000 data, target 1664) ----------
 CAPTURED_FILE = os.path.join(C.CACHE_DIR, "captured_permanen.json")
-MAX_CAPTURED_ROWS = 2000
+MAX_CAPTURED_ROWS = C.MAX_CAPTURED_ROWS
 DEFAULT_PLANT_DATE = "2026-11-21"  # 11 HST Bibit per 2026-12-02, 12 HST Bibit per 2026-12-03
 DEFAULT_HARVEST_DAY = 42
 WIB = timezone(timedelta(hours=7))
 _cap_lock = threading.Lock()
+_sync_exec_lock = threading.Lock()
+_scheduler_lock = threading.Lock()
+_scheduler_stop = threading.Event()
+_scheduler_started = False
+_sync_state = {
+    "last_sync_ms": 0,
+    "last_sync_wib": None,
+    "next_sync_ms": 0,
+    "last_status": "standby",
+    "last_error": None,
+    "last_trigger": None,
+    "cloud_saved": None,
+    "local_saved": None,
+}
 
 
 def _parse_ts_ms(val, fallback_ms=None):
@@ -306,16 +322,12 @@ def _dedup_and_sort(rows):
     return out[:MAX_CAPTURED_ROWS]
 
 
-def _read_captured():
+def _read_captured(firebase_url=None, allow_cloud_hydrate=False):
     bk = BK.load_latest_backup()
     plant_date = ((bk or {}).get("settings") or {}).get("plantDate") or DEFAULT_PLANT_DATE
-    try:
-        with open(CAPTURED_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, list) and data:
-            return [_normalize_captured_row(r, plant_date) for r in data]
-    except Exception:  # noqa: BLE001
-        pass
+    data = BK.load_captured_local(CAPTURED_FILE)
+    if isinstance(data, list) and data:
+        return [_normalize_captured_row(r, plant_date) for r in data]
     if bk and isinstance(bk.get("capturedRows"), list) and bk["capturedRows"]:
         rows = [_normalize_captured_row(r, plant_date) for r in bk["capturedRows"][:MAX_CAPTURED_ROWS]]
         try:
@@ -323,22 +335,356 @@ def _read_captured():
         except Exception:  # noqa: BLE001
             pass
         return rows
+    if allow_cloud_hydrate:
+        fb_url = (firebase_url or ((bk or {}).get("settings") or {}).get("firebase") or C.DEFAULT_FIREBASE_URL).strip()
+        cloud_raw = DS.fetch_permanent_records(fb_url, limit=MAX_CAPTURED_ROWS, timeout=12)
+        if cloud_raw:
+            rows = _dedup_and_sort([_normalize_captured_row(r, plant_date) for r in cloud_raw if isinstance(r, dict)])
+            try:
+                _write_captured(rows)
+                BK.sync_captured(rows, reason="cloud_hydrate")
+            except Exception:  # noqa: BLE001
+                pass
+            return rows
     return []
 
 
 def _write_captured(rows):
-    os.makedirs(C.CACHE_DIR, exist_ok=True)
-    tmp = CAPTURED_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(rows[:MAX_CAPTURED_ROWS], f, ensure_ascii=False)
-    os.replace(tmp, CAPTURED_FILE)
+    BK.save_captured_local(rows[:MAX_CAPTURED_ROWS], custom_path=CAPTURED_FILE, max_rows=MAX_CAPTURED_ROWS)
+
+
+def _cnn_label_from_backup(bk, explicit_label=None):
+    if explicit_label and str(explicit_label).strip() and str(explicit_label).strip() != "—":
+        return str(explicit_label).strip()
+    last_cnn = (bk or {}).get("lastCnn")
+    if isinstance(last_cnn, dict):
+        if last_cnn.get("isLettuce") is False:
+            return "Ditolak (Bukan Selada)"
+        stg = last_cnn.get("stageName") or "Selada Keriting"
+        pct = last_cnn.get("maturityPct") or 0
+        return f"{stg} ({pct}%)"
+    return "—"
+
+
+def _build_sync_status(rows=None):
+    now_ms = int(time.time() * 1000)
+    interval_ms = C.AUTO_CAPTURE_INTERVAL_SEC * 1000
+    last_ms = int(_sync_state.get("last_sync_ms") or 0)
+    last_wib = _sync_state.get("last_sync_wib")
+    if rows and isinstance(rows, list):
+        top_t = int(rows[0].get("t") or 0)
+        if top_t > last_ms:
+            last_ms = top_t
+            top_ts = rows[0].get("ts") or datetime.fromtimestamp(top_t / 1000.0, tz=WIB).strftime("%Y-%m-%d %H:%M:%S")
+            last_wib = f"{top_ts} WIB"
+    elif last_ms > 0 and not last_wib:
+        last_wib = datetime.fromtimestamp(last_ms / 1000.0, tz=WIB).strftime("%Y-%m-%d %H:%M:%S") + " WIB"
+
+    next_ms = int(_sync_state.get("next_sync_ms") or 0)
+    if next_ms <= 0:
+        if last_ms > 0 and (last_ms + interval_ms) > now_ms:
+            next_ms = last_ms + interval_ms
+        else:
+            next_ms = now_ms
+    rem_sec = max(0, math.ceil((next_ms - now_ms) / 1000.0)) if next_ms > now_ms else 0
+    return {
+        "interval_sec": C.AUTO_CAPTURE_INTERVAL_SEC,
+        "interval_ms": interval_ms,
+        "last_sync_ms": last_ms,
+        "last_sync_wib": last_wib,
+        "next_sync_ms": next_ms,
+        "remaining_sec": rem_sec,
+        "last_status": _sync_state.get("last_status") or "standby",
+        "last_error": _sync_state.get("last_error"),
+        "last_trigger": _sync_state.get("last_trigger"),
+        "cloud_saved": _sync_state.get("cloud_saved"),
+        "local_saved": _sync_state.get("local_saved"),
+        "serverless": bool(CAM.is_vercel() or C.IS_SERVERLESS),
+        "scheduler_running": bool(_scheduler_started),
+    }
+
+
+def perform_permanent_capture(
+    firebase_url=None,
+    trigger="auto_10m",
+    force=False,
+    plant_date=None,
+    harvest_day=None,
+    dry_th=None,
+    wet_th=None,
+    cnn_label=None,
+):
+    """Tarik data asli terkini dari Firebase dan simpan permanen ke Cloud + captured_permanen.json."""
+    if not _sync_exec_lock.acquire(blocking=False):
+        with _cap_lock:
+            cur_rows = _read_captured(firebase_url, allow_cloud_hydrate=False)
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "sync_in_progress",
+            "row": cur_rows[0] if cur_rows else None,
+            "rows": cur_rows,
+            "count": len(cur_rows),
+            "max": MAX_CAPTURED_ROWS,
+            "sync": _build_sync_status(cur_rows),
+        }
+
+    try:
+        bk = BK.load_latest_backup() or {}
+        bk_set = bk.get("settings") or {}
+        fb_url = (firebase_url or bk_set.get("firebase") or C.DEFAULT_FIREBASE_URL).strip()
+        p_date = str(plant_date or bk_set.get("plantDate") or DEFAULT_PLANT_DATE)
+        try:
+            h_day = int(harvest_day or bk_set.get("harvestDay") or DEFAULT_HARVEST_DAY)
+        except (TypeError, ValueError):
+            h_day = DEFAULT_HARVEST_DAY
+        try:
+            dry = float(dry_th if dry_th is not None else (bk_set.get("dry") if bk_set.get("dry") is not None else 65))
+            wet = float(wet_th if wet_th is not None else (bk_set.get("wet") if bk_set.get("wet") is not None else 78))
+        except (TypeError, ValueError):
+            dry, wet = 65.0, 78.0
+
+        with _cap_lock:
+            existing_rows = _read_captured(fb_url, allow_cloud_hydrate=False)
+        if not existing_rows:
+            hydrated = _read_captured(fb_url, allow_cloud_hydrate=True)
+            if hydrated:
+                existing_rows = hydrated
+
+        now_ms = int(time.time() * 1000)
+        interval_ms = C.AUTO_CAPTURE_INTERVAL_SEC * 1000
+        min_gap_ms = C.AUTO_CAPTURE_MIN_GAP_SEC * 1000
+
+        # Hindari duplikasi jika siklus 10 menit yang sama sudah terekam oleh tab lain atau scheduler lokal
+        if not force and trigger == "auto_10m" and existing_rows:
+            latest_t = int(existing_rows[0].get("t") or 0)
+            if latest_t > 0 and (now_ms - latest_t) < min_gap_ms:
+                _sync_state["last_sync_ms"] = latest_t
+                _sync_state["last_sync_wib"] = f"{existing_rows[0].get('ts')} WIB"
+                _sync_state["next_sync_ms"] = latest_t + interval_ms
+                _sync_state["last_status"] = "ok"
+                _sync_state["last_error"] = None
+                return {
+                    "ok": True,
+                    "skipped": True,
+                    "reason": "already_captured_in_cycle",
+                    "row": existing_rows[0],
+                    "rows": existing_rows,
+                    "count": len(existing_rows),
+                    "max": MAX_CAPTURED_ROWS,
+                    "sync": _build_sync_status(existing_rows),
+                }
+
+        if len(existing_rows) >= MAX_CAPTURED_ROWS:
+            raise MLError("capacity_full", f"Kapasitas data permanen penuh ({MAX_CAPTURED_ROWS} data).", status=422)
+
+        # Tarik data asli terkini langsung dari Firebase (dengan retry ringan)
+        r = DS.latest_reading_live(fb_url, timeout=12, retries=2)
+        if not r:
+            raise MLError("no_data", "Belum ada data sensor asli di Firebase.", status=404)
+
+        now_ms = int(time.time() * 1000)
+        ts_str = datetime.fromtimestamp(now_ms / 1000.0, tz=WIB).strftime("%Y-%m-%d %H:%M:%S")
+        sensor_ms = int(r.get("t") or now_ms)
+        sensor_ts_str = datetime.fromtimestamp(sensor_ms / 1000.0, tz=WIB).strftime("%Y-%m-%d %H:%M:%S")
+
+        # Cegah duplikasi klik/request pada detik WIB yang persis sama
+        if existing_rows and str(existing_rows[0].get("ts") or "") == ts_str:
+            return {
+                "ok": True,
+                "skipped": True,
+                "reason": "same_second_duplicate",
+                "row": existing_rows[0],
+                "rows": existing_rows,
+                "count": len(existing_rows),
+                "max": MAX_CAPTURED_ROWS,
+                "sync": _build_sync_status(existing_rows),
+            }
+
+        tanah_val = round(float(r["tanah"]), 1)
+        suhu_val = round(float(r["suhu"]), 1)
+        udara_val = round(float(r["udara"]), 1)
+        pump_val = bool(r["pump"]) if ("pump" in r and r["pump"] is not None) else (tanah_val <= dry)
+        kondisi = "Kering" if tanah_val <= dry else ("Basah" if tanah_val >= wet else "Normal")
+
+        prev = existing_rows[0] if existing_rows else None
+        is_unchanged = bool(
+            prev
+            and str(prev.get("sensor_ts") or "") == sensor_ts_str
+            and round(float(prev.get("tanah", -999)), 1) == tanah_val
+            and round(float(prev.get("suhu", -999)), 1) == suhu_val
+            and round(float(prev.get("udara", -999)), 1) == udara_val
+            and bool(prev.get("pump")) == pump_val
+        )
+        data_baru = 0 if is_unchanged else 1
+
+        is_auto = (trigger == "auto_10m")
+        cycle_tag = "Siklus Otomatis 10 Menit" if is_auto else "Pengambilan Manual"
+        sensor_tag = "Data Sensor Baru" if data_baru == 1 else "Sensor Tetap (Belum Berubah)"
+        keterangan = f"{cycle_tag} · {sensor_tag}"
+        mode_str = "Auto Sync 10m (Firebase)" if is_auto else "Manual (Firebase)"
+
+        hst = _calc_hst(now_ms, p_date)
+        stage_name, mat_pct = _stage_for_hst(hst, h_day)
+        rec_id = f"cap_{ts_str.replace('-', '').replace(':', '').replace(' ', '_')}"
+
+        raw_rec = {
+            "id": rec_id,
+            "fbKey": rec_id,
+            "t": now_ms,
+            "ts": ts_str,
+            "sensor_t": sensor_ms,
+            "sensor_ts": sensor_ts_str,
+            "hasil": "Berhasil",
+            "keterangan": keterangan,
+            "data_baru": data_baru,
+            "tanah": tanah_val,
+            "suhu": suhu_val,
+            "udara": udara_val,
+            "kondisi": kondisi,
+            "pump": pump_val,
+            "pumpLabel": "Menyala" if pump_val else "Mati",
+            "hst": hst,
+            "maturity": mat_pct,
+            "lstm": f"{stage_name} ({hst} HST · {mat_pct}%)",
+            "cnn": _cnn_label_from_backup(bk, cnn_label),
+            "mode": mode_str,
+        }
+        rec = _normalize_captured_row(raw_rec, p_date)
+
+        # 1) Simpan permanen ke Firebase Cloud (/kelompok6_permanen/<rec_id>.json)
+        cloud_ok, cloud_err = DS.put_permanent_record(fb_url, rec["id"], rec, timeout=12, retries=2)
+
+        # 2) Simpan atomik ke backend/cache/captured_permanen.json & web_backup_latest.json
+        with _cap_lock:
+            latest_disk = _read_captured(fb_url, allow_cloud_hydrate=False)
+            merged_rows = _dedup_and_sort([rec] + latest_disk)
+            _write_captured(merged_rows)
+        BK.sync_captured(merged_rows, reason="auto_10m" if is_auto else "manual")
+
+        _sync_state["last_sync_ms"] = now_ms
+        _sync_state["last_sync_wib"] = f"{ts_str} WIB"
+        _sync_state["next_sync_ms"] = now_ms + interval_ms
+        _sync_state["last_status"] = "ok" if cloud_ok else "partial_local"
+        _sync_state["last_error"] = None if cloud_ok else f"Tersimpan lokal, kendala Cloud: {cloud_err}"
+        _sync_state["last_trigger"] = trigger
+        _sync_state["cloud_saved"] = cloud_ok
+        _sync_state["local_saved"] = True
+
+        return {
+            "ok": True,
+            "skipped": False,
+            "cloud_saved": cloud_ok,
+            "local_saved": True,
+            "sensor_changed": bool(data_baru == 1),
+            "reading": r,
+            "row": rec,
+            "rows": merged_rows,
+            "count": len(merged_rows),
+            "max": MAX_CAPTURED_ROWS,
+            "sync": _build_sync_status(merged_rows),
+        }
+    except MLError as e:
+        _sync_state["last_status"] = "error"
+        _sync_state["last_error"] = e.message
+        if int(_sync_state.get("next_sync_ms") or 0) <= int(time.time() * 1000):
+            _sync_state["next_sync_ms"] = int(time.time() * 1000) + C.AUTO_CAPTURE_INTERVAL_SEC * 1000
+        e.data = {**(e.data or {}), "sync": _build_sync_status()}
+        raise e
+    except Exception as e:
+        _sync_state["last_status"] = "error"
+        _sync_state["last_error"] = str(e)
+        if int(_sync_state.get("next_sync_ms") or 0) <= int(time.time() * 1000):
+            _sync_state["next_sync_ms"] = int(time.time() * 1000) + C.AUTO_CAPTURE_INTERVAL_SEC * 1000
+        raise e
+    finally:
+        _sync_exec_lock.release()
+
+
+def _auto_capture_loop():
+    if _scheduler_stop.wait(2.5):
+        return
+    interval_ms = C.AUTO_CAPTURE_INTERVAL_SEC * 1000
+    while not _scheduler_stop.is_set():
+        try:
+            now_ms = int(time.time() * 1000)
+            with _cap_lock:
+                rows = _read_captured(allow_cloud_hydrate=False)
+            st = _build_sync_status(rows)
+            next_ms = int(st.get("next_sync_ms") or 0)
+            if now_ms >= next_ms:
+                try:
+                    perform_permanent_capture(trigger="auto_10m", force=False)
+                    _sync_state["_bg_retried"] = False
+                except Exception as exc:  # noqa: BLE001
+                    app.logger.warning("Auto-capture 10 menit mengalami kendala: %s", exc)
+                    _sync_state["last_status"] = "error"
+                    _sync_state["last_error"] = str(exc)
+                    if _sync_state.get("_bg_retried"):
+                        _sync_state["_bg_retried"] = False
+                        _sync_state["next_sync_ms"] = int(time.time() * 1000) + interval_ms
+                    else:
+                        _sync_state["_bg_retried"] = True
+                        _sync_state["next_sync_ms"] = int(time.time() * 1000) + 30_000
+        except Exception as loop_err:  # noqa: BLE001
+            app.logger.warning("Kendala scheduler auto-capture: %s", loop_err)
+        _scheduler_stop.wait(1.0)
+
+
+def start_auto_capture_scheduler():
+    """Jalankan scheduler 10 menit di latar belakang hanya pada lingkungan server lokal (non-Vercel)."""
+    global _scheduler_started
+    if CAM.is_vercel() or C.IS_SERVERLESS or not C.AUTO_CAPTURE_ENABLED:
+        return False
+    with _scheduler_lock:
+        if _scheduler_started:
+            return True
+        _scheduler_started = True
+        th = threading.Thread(target=_auto_capture_loop, name="selada-autocap-10m", daemon=True)
+        th.start()
+        return True
 
 
 @app.get("/api/captured")
 def get_captured():
+    hydrate = str(request.args.get("hydrate") or "").lower() in ("1", "true", "yes")
+    fb_url = (request.args.get("firebase_url") or "").strip() or None
     with _cap_lock:
-        rows = _read_captured()
-    return ok({"rows": rows, "count": len(rows), "max": MAX_CAPTURED_ROWS})
+        rows = _read_captured(fb_url, allow_cloud_hydrate=False)
+    if not rows and hydrate:
+        rows = _read_captured(fb_url, allow_cloud_hydrate=True)
+    return ok({"rows": rows, "count": len(rows), "max": MAX_CAPTURED_ROWS, "sync": _build_sync_status(rows)})
+
+
+@app.get("/api/captured/status")
+def get_captured_status():
+    with _cap_lock:
+        rows = _read_captured(allow_cloud_hydrate=False)
+    return ok({
+        "count": len(rows),
+        "max": MAX_CAPTURED_ROWS,
+        "latest": rows[0] if rows else None,
+        "sync": _build_sync_status(rows),
+    })
+
+
+@app.post("/api/captured/sync")
+def sync_captured_live():
+    """Endpoint sinkronisasi real-time (otomatis 10 menit & manual 'Ambil Sekarang') untuk lokal maupun Vercel."""
+    b = body()
+    force = bool(b.get("force"))
+    trigger = str(b.get("trigger") or ("manual" if force else "auto_10m"))
+    res = perform_permanent_capture(
+        firebase_url=(b.get("firebase_url") or "").strip() or None,
+        trigger=trigger,
+        force=force,
+        plant_date=b.get("plantDate"),
+        harvest_day=b.get("harvestDay"),
+        dry_th=b.get("dry"),
+        wet_th=b.get("wet"),
+        cnn_label=b.get("cnn"),
+    )
+    return ok(res)
 
 
 @app.post("/api/captured")
@@ -354,7 +700,13 @@ def add_captured():
         rows = _dedup_and_sort([rec] + _read_captured())
         _write_captured(rows)
     BK.sync_captured(rows, reason="captured")
-    return ok({"row": rec, "count": len(rows), "max": MAX_CAPTURED_ROWS})
+    if int(rec.get("t") or 0) >= int(_sync_state.get("last_sync_ms") or 0):
+        _sync_state["last_sync_ms"] = int(rec["t"])
+        _sync_state["last_sync_wib"] = f"{rec['ts']} WIB"
+        _sync_state["next_sync_ms"] = int(rec["t"]) + C.AUTO_CAPTURE_INTERVAL_SEC * 1000
+        _sync_state["last_status"] = "ok"
+        _sync_state["last_error"] = None
+    return ok({"row": rec, "count": len(rows), "max": MAX_CAPTURED_ROWS, "sync": _build_sync_status(rows)})
 
 
 @app.post("/api/captured/import")
@@ -413,7 +765,10 @@ def clear_captured_all():
     with _cap_lock:
         _write_captured([])
     BK.sync_captured([], reason="clear")
-    return ok({"cleared": True, "count": 0})
+    _sync_state["last_sync_ms"] = 0
+    _sync_state["last_sync_wib"] = None
+    _sync_state["next_sync_ms"] = int(time.time() * 1000) + C.AUTO_CAPTURE_INTERVAL_SEC * 1000
+    return ok({"cleared": True, "count": 0, "sync": _build_sync_status([])})
 
 
 # ---------- Backup & Pemulihan Otomatis ----------
@@ -545,5 +900,11 @@ if __name__ == "__main__":
     host = os.environ.get("HOST", "0.0.0.0")
     lan_ips = CAM.local_lan_ips()
     lan_hint = ", ".join(f"http://{ip}:{port}" for ip in lan_ips[:2]) if lan_ips else ""
-    print(f"Server pengolahan data siap di http://localhost:{port}" + (f"  (WiFi lokal: {lan_hint})" if lan_hint else "") + f"  (Firebase: {C.DEFAULT_FIREBASE_URL})")
+    bg_on = start_auto_capture_scheduler()
+    print(
+        f"Server pengolahan data siap di http://localhost:{port}"
+        + (f"  (WiFi lokal: {lan_hint})" if lan_hint else "")
+        + f"  (Firebase: {C.DEFAULT_FIREBASE_URL})"
+        + (f"  [Auto-Capture {C.AUTO_CAPTURE_INTERVAL_SEC}s Aktif]" if bg_on else "")
+    )
     app.run(host=host, port=port, threaded=True)
