@@ -41,21 +41,23 @@
             if (!searchTerm.trim()) return records;
             var q = searchTerm.toLowerCase();
             return records.filter(function (r) {
-                var timeStr = formatDateTime(r.t).toLowerCase();
+                var timeStr = String(r.ts || (core.fmtTimestamp ? core.fmtTimestamp(r.t) : formatDateTime(r.t))).toLowerCase();
                 var soilStr = String(r.tanah);
                 var suhuStr = String(r.suhu);
                 var humStr  = String(r.udara);
                 var pumpStr = r.pump ? 'menyala' : 'mati';
                 var modeStr = (r.mode || '').toLowerCase();
+                var ketStr  = (r.keterangan || '').toLowerCase();
                 var lstmStr = (r.lstm || '').toLowerCase();
                 var cnnStr  = (r.cnn || '').toLowerCase();
                 return timeStr.includes(q) || soilStr.includes(q) || suhuStr.includes(q) ||
                        humStr.includes(q) || pumpStr.includes(q) || modeStr.includes(q) ||
-                       lstmStr.includes(q) || cnnStr.includes(q);
+                       ketStr.includes(q) || lstmStr.includes(q) || cnnStr.includes(q);
             });
         }
 
         function renderTable() {
+            if (core.updateAutoSyncUI) core.updateAutoSyncUI();
             var tbody = $('#histTableBody');
             var countEl = $('#histCount');
             var pagination = $('#histPagination');
@@ -70,7 +72,7 @@
                 tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:36px 14px;color:var(--muted)">' +
                     (records.length
                         ? 'Tidak ada data yang cocok dengan pencarian "' + esc(searchTerm) + '".'
-                        : 'Belum ada data asli yang dikumpulkan. Gunakan tombol <b>"Ambil Data"</b> di Dashboard untuk mengumpulkan data sensor permanen ke Firebase Cloud.') +
+                        : 'Belum ada data asli yang dikumpulkan. Sistem mengambil otomatis setiap 10 menit atau klik tombol <b>"Ambil Sekarang"</b>.') +
                     '</td></tr>';
                 if (countEl) countEl.textContent = 'Menampilkan 0 dari ' + records.length + ' data asli.';
                 if (pagination) pagination.style.display = 'none';
@@ -104,14 +106,21 @@
                 var soilHtml = '<span class="pill" style="--z:' + znColor + ';font-size:11px;padding:2px 8px">' +
                                Number(r.tanah).toFixed(1).replace(/\.0$/, '') + '% · ' + znName + '</span>';
 
+                var tsDisp = r.ts || (core.fmtTimestamp ? core.fmtTimestamp(r.t) : formatDateTime(r.t));
+                var modeLabel = r.mode || 'Firebase Cloud';
+                var ketTitle = r.keterangan ? (' title="' + esc(r.keterangan) + '"') : '';
+                var ketSub = r.keterangan
+                    ? ('<small style="display:block;font-size:10.5px;color:var(--muted);margin-top:2px">' + esc(Number(r.data_baru) > 0 ? 'Data Sensor Baru' : 'Sensor Tetap') + '</small>')
+                    : '';
+
                 html += '<tr style="border-bottom:1px solid var(--line);transition:background .15s">' +
-                    '<td style="padding:10px 14px;font-family:var(--f-mono);font-size:12px;white-space:nowrap">' + esc(r.ts || formatDateTime(r.t)) + '</td>' +
+                    '<td style="padding:10px 14px;font-family:var(--f-mono);font-size:12px;white-space:nowrap">' + esc(tsDisp) + ' <small style="color:var(--muted);font-size:10px">WIB</small></td>' +
                     '<td style="padding:10px 14px"><span class="hst-badge">' + hstVal + ' HST</span></td>' +
                     '<td style="padding:10px 14px">' + soilHtml + '</td>' +
                     '<td style="padding:10px 14px;font-family:var(--f-mono)">' + Number(core.tc ? core.tc(r.suhu) : r.suhu).toFixed(1) + ' ' + (core.tu ? core.tu() : '°C') + '</td>' +
                     '<td style="padding:10px 14px;font-family:var(--f-mono)">' + Number(r.udara).toFixed(1).replace(/\.0$/, '') + ' %</td>' +
                     '<td style="padding:10px 14px">' + pumpHtml + '</td>' +
-                    '<td style="padding:10px 14px;font-size:12px;color:var(--muted)">' + esc(r.mode || 'Firebase Cloud') + '</td>' +
+                    '<td style="padding:10px 14px;font-size:12px;color:var(--fg)"' + ketTitle + '>' + esc(modeLabel) + ketSub + '</td>' +
                     '<td style="padding:10px 14px;font-size:12px"><span class="pill" style="--z:var(' + stg.color + ');font-size:11px;padding:2px 8px">' + esc(lstmLabel) + '</span></td>' +
                     '<td style="padding:10px 14px;font-size:12px"><span class="pill" style="--z:var(--ok);font-size:11px;padding:2px 8px">' + esc(r.cnn || '—') + '</span></td>' +
                     '<td style="padding:10px 14px;text-align:center"><button type="button" class="btn-row-del" data-hist-del="' + esc(r.id) + '">🗑️ Hapus</button></td>' +
@@ -147,20 +156,22 @@
             }
 
             var csvRows = [];
-            csvRows.push(['Timestamp', 'HST', 'Soil (%)', 'Suhu (C)', 'Kelembapan (%)', 'Pompa', 'Mode', 'Hasil LSTM', 'Hasil CNN'].join(','));
+            csvRows.push(['Timestamp (WIB)', 'HST', 'Soil (%)', 'Suhu (C)', 'Kelembapan (%)', 'Pompa', 'Mode', 'Keterangan Siklus', 'Hasil LSTM', 'Hasil CNN'].join(','));
 
             filtered.forEach(function (r) {
                 var hstVal = Number(r.hst) > 0 ? Number(r.hst) : (core.calcHst ? core.calcHst(r.t) : 11);
+                var tsVal = r.ts || (core.fmtTimestamp ? core.fmtTimestamp(r.t) : formatDateTime(r.t));
                 var row = [
-                    '"' + (r.ts || formatDateTime(r.t)) + '"',
+                    '"' + tsVal + '"',
                     hstVal,
                     Number(r.tanah).toFixed(1),
                     Number(r.suhu).toFixed(1),
                     Number(r.udara).toFixed(1),
                     r.pump ? 'Menyala' : 'Mati',
-                    '"' + (r.mode || 'Firebase Cloud') + '"',
-                    '"' + (r.lstm || '—') + '"',
-                    '"' + (r.cnn || '—') + '"'
+                    '"' + String(r.mode || 'Firebase Cloud').replace(/"/g, '""') + '"',
+                    '"' + String(r.keterangan || '').replace(/"/g, '""') + '"',
+                    '"' + String(r.lstm || '—').replace(/"/g, '""') + '"',
+                    '"' + String(r.cnn || '—').replace(/"/g, '""') + '"'
                 ];
                 csvRows.push(row.join(','));
             });
