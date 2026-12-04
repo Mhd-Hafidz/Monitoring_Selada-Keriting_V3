@@ -1,4 +1,5 @@
 """Konfigurasi pengolahan data (port dari js/ml/config.js). Bisa ditimpa lewat variabel lingkungan."""
+import math
 import os
 
 WINDOW_HOURS = 24            # jumlah jam riwayat yang dilihat model
@@ -30,6 +31,46 @@ AUTO_CAPTURE_MIN_GAP_SEC = int(os.environ.get("AUTO_CAPTURE_MIN_GAP_SEC", "570")
 AUTO_CAPTURE_ENABLED = os.environ.get("AUTO_CAPTURE_ENABLED", "1").strip().lower() not in ("0", "false", "no")
 MAX_CAPTURED_ROWS = int(os.environ.get("MAX_CAPTURED_ROWS", "2000"))
 IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+
+
+def _first_present(d, keys):
+    for k in keys:
+        if k in d and d[k] is not None:
+            return d[k]
+    return None
+
+
+def is_dummy_or_invalid_sensor(row):
+    """Kembalikan (True, alasan) jika baris sensor terdeteksi sebagai data dummy/mock/standby/tidak valid."""
+    if not isinstance(row, dict):
+        return True, "format_bukan_objek"
+    if row.get("is_dummy") or row.get("dummy") or row.get("isDummy") or row.get("mock") or row.get("isMock"):
+        return True, "ditandai_dummy"
+    for fld in ("source", "mode", "hasil", "keterangan", "status"):
+        val = str(row.get(fld) or "").strip().lower()
+        if any(tok in val for tok in ("dummy", "mock", "simulasi", "standby")):
+            return True, f"label_{fld}_dummy"
+
+    raw_s = _first_present(row, ("suhu", "Suhu Udara (°C)", "Suhu Udara (Â°C)", "temperature", "temp"))
+    raw_u = _first_present(row, ("udara", "kelembapan_udara", "Kelembapan Udara (%)", "humidity"))
+    raw_t = _first_present(row, ("tanah", "kelembapan_tanah", "Kelembapan Tanah (%)", "soil", "soil_moisture"))
+    if raw_s is None or raw_u is None or raw_t is None:
+        return True, "kolom_sensor_tidak_lengkap"
+
+    try:
+        suhu = float(raw_s)
+        udara = float(raw_u)
+        tanah = float(raw_t)
+    except (TypeError, ValueError):
+        return True, "nilai_bukan_angka"
+
+    if not all(math.isfinite(v) for v in (suhu, udara, tanah)):
+        return True, "nilai_non_finite"
+    if tanah == 0.0 and suhu == 0.0 and udara == 0.0:
+        return True, "nilai_standby_nol"
+    if not (0.0 <= tanah <= 100.0 and 0.0 <= udara <= 100.0 and -20.0 <= suhu <= 85.0):
+        return True, "nilai_di_luar_rentang_wajar"
+    return False, None
 
 
 class MLError(Exception):
