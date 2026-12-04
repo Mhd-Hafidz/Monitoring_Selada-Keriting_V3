@@ -114,9 +114,6 @@
         var totalR = 0, totalG = 0, totalB = 0;
         var varSum = 0;
         var leafMask = new Uint8Array(n);
-        var leafHueSum = 0, leafSatSum = 0, leafValSum = 0, leafHueCount = 0;
-        var darkDeepGreenCount = 0;
-        var nonLeafSatCount = 0;
 
         // Bounding box leaf detection
         var minX = w, maxX = 0;
@@ -131,7 +128,8 @@
         var avgR = totalR / n, avgG = totalG / n, avgB = totalB / n;
         var avgBrightness = (avgR + avgG + avgB) / (3 * 255);
 
-        // Pass 2: Strict HSV + RGB classification khusus Selada Keriting
+        // Pass 2: Segmentasi daun berbasis Excess Green Index: ExG = 2G - R - B
+        // Piksel diklasifikasikan sebagai daun jika ExG > 15, G > R, dan G > B
         for (var j = 0; j < s.length; j += 4) {
             var pixelIdx = j / 4;
             var px = pixelIdx % w;
@@ -145,43 +143,28 @@
             var dg = g - avgG;
             varSum += dg * dg;
 
-            // Excess Green Index (ExG = 2G - R - B) + HSV Chlorophyll Filter untuk memisahkan bibit/daun selada dari tanah & pot abu-abu
             var exg = 2 * g - r - b;
-            var isChlorophyllGreen = (hue >= 54 && hue <= 138 && sat >= 0.24 && val >= 0.20 && exg >= 18 && g >= r * 0.94 && g > b * 1.15);
-            var isChloroticEdge    = (hue >= 42 && hue < 54 && sat >= 0.28 && val >= 0.28 && exg >= 12 && r > g * 0.98 && b < g * 0.68);
-            var isLeafTone         = isChlorophyllGreen || isChloroticEdge;
-
-            // Warna non-selada mencolok (bunga/buah/daun merah/ungu/biru)
-            if (!isLeafTone && sat >= 0.28 && val >= 0.20 && (hue < 36 || hue > 158)) {
-                nonLeafSatCount++;
-            }
+            var isLeafPixel = (exg > 15) && (g > r) && (g > b);
 
             var color = null;
-            if (!isLeafTone) {
+            if (!isLeafPixel) {
                 color = PALETTE.bg;
                 counts.bg++;
             } else {
                 leafMask[pixelIdx] = 1;
-                if (isChlorophyllGreen) {
-                    leafHueSum += hue;
-                    leafSatSum += sat;
-                    leafValSum += val;
-                    leafHueCount++;
-                    if (hue > 122 || val < 0.20) darkDeepGreenCount++;
-                }
                 if (px < minX) minX = px; if (px > maxX) maxX = px;
                 if (py < minY) minY = py; if (py > maxY) maxY = py;
 
-                if (lum < 40 && sat < 0.25 && exg < 10) {
+                if (lum < 35 && sat < 0.25) {
                     color = PALETTE.hole;
                     counts.hole++;
-                } else if (lum < 85 && r > g * 1.06 && sat >= 0.28) {
+                } else if (lum < 78 && r > g * 0.92 && sat >= 0.28) {
                     color = PALETTE.spot;
                     counts.spot++;
-                } else if (hue < 50 && val < 0.58 && r > g * 1.05) {
+                } else if (hue < 56 && val < 0.58) {
                     color = PALETTE.brown;
                     counts.brown++;
-                } else if (isChloroticEdge && r > g * 1.03) {
+                } else if (hue < 64 && sat >= 0.24) {
                     color = PALETTE.yellow;
                     counts.yellow++;
                 } else {
@@ -209,118 +192,42 @@
         var leafCoverage = rawLeafTotal / n;
         var irregularity = clamp(Math.sqrt(varSum / n) / 55, 0, 1);
 
-        // Pass 3: Konvolusi Spasial 2D 3x3 (Sobel Kernels Wx, Wy) + Aktivasi ReLU(z)=max(0,z) + Global Average Pooling (GAP)
-        // Rumus: F(i,j) = ReLU( sum_{m=-1..1} sum_{n=-1..1} W(m,n) * I(i+m, j+n) + b )
-        var lumMap = new Float32Array(n);
-        for (var li = 0; li < n; li++) {
-            var lp = li * 4;
-            lumMap[li] = 0.299 * s[lp] + 0.587 * s[lp + 1] + 0.114 * s[lp + 2];
-        }
-        var gradSum = 0, gradSamples = 0, highFreqCount = 0, boundaryCount = 0;
-        var convBias = -1.5;
-        for (var py2 = 1; py2 < h - 1; py2++) {
-            for (var px2 = 1; px2 < w - 1; px2++) {
-                var idx2 = py2 * w + px2;
-                if (!leafMask[idx2]) continue;
-                var rowU = (py2 - 1) * w + px2;
-                var rowM = py2 * w + px2;
-                var rowD = (py2 + 1) * w + px2;
-                // Kernel konvolusi Sobel X: [[-1,0,1],[-2,0,2],[-1,0,1]] / 4
-                var gxRaw = (-lumMap[rowU - 1] + lumMap[rowU + 1]
-                           - 2 * lumMap[rowM - 1] + 2 * lumMap[rowM + 1]
-                           - lumMap[rowD - 1] + lumMap[rowD + 1]) * 0.25;
-                // Kernel konvolusi Sobel Y: [[-1,-2,-1],[0,0,0],[1,2,1]] / 4
-                var gyRaw = (-lumMap[rowU - 1] - 2 * lumMap[rowU] - lumMap[rowU + 1]
-                           + lumMap[rowD - 1] + 2 * lumMap[rowD] + lumMap[rowD + 1]) * 0.25;
-                // Aktivasi ReLU pada magnitudo fitur konvolusi
-                var fReLU = Math.max(0, Math.sqrt(gxRaw * gxRaw + gyRaw * gyRaw) + convBias);
-                gradSum += fReLU;
-                if (fReLU >= 12) highFreqCount++;
-                gradSamples++;
-                if (!leafMask[idx2 - 1] || !leafMask[idx2 + 1] || !leafMask[idx2 - w] || !leafMask[idx2 + w]) {
-                    boundaryCount++;
-                }
-            }
-        }
-        // Global Average Pooling (Lin et al., 2013): z = (1/(H*W)) * sum F(i,j)
-        var avgLeafGrad = gradSamples > 0 ? (gradSum / gradSamples) : 0;
-        var highFreqRatio = gradSamples > 0 ? (highFreqCount / gradSamples) : 0;
-        var leafTextureScore = clamp(avgLeafGrad / 15, 0, 1);
-        var ruffleRatio = rawLeafTotal > 0 ? (boundaryCount / Math.sqrt(rawLeafTotal)) : 0;
-        var contourScore = clamp((ruffleRatio - 3.2) / 10, 0, 1);
+        // Lebar daun: L = (maxX - minX) / 40 cm (kalibrasi jarak kamera 25 cm = 40 px/cm)
+        var spanX = (rawLeafTotal > 0 && maxX > minX) ? (maxX - minX) : 0;
+        var spanY = (rawLeafTotal > 0 && maxY > minY) ? (maxY - minY) : 0;
+        var boxArea = (rawLeafTotal > 0 && spanX > 0 && spanY > 0) ? ((spanX + 1) * (spanY + 1)) : 1;
+        var leafDensity = rawLeafTotal > 0 ? (rawLeafTotal / boxArea) : 0;
 
-        var avgLeafHue = leafHueCount > 0 ? (leafHueSum / leafHueCount) : 0;
-        var avgLeafSat = leafHueCount > 0 ? (leafSatSum / leafHueCount) : 0;
-        var darkDeepGreenRatio = leafHueCount > 0 ? (darkDeepGreenCount / leafHueCount) : 1;
-        var nonLeafSatRatio = nonLeafSatCount / n;
+        var leafWidthPx = spanX;
+        var leafHeightPx = spanY;
+        var leafWidthCm = leafWidthPx / SCALE_PX_PER_CM;
+        var leafHeightCm = leafHeightPx / SCALE_PX_PER_CM;
 
-        // Lebar daun & indeks tinggi terukur (cm) (kompensasi bibit tersebar di tray semai agar realistis)
-        var rawBoxPx = (rawLeafTotal > 0 && maxX >= minX) ? (maxX - minX + 1) : 0;
-        var rawHeightPx = (rawLeafTotal > 0 && maxY >= minY) ? (maxY - minY + 1) : 0;
-        var boxHeightPx = rawHeightPx || 1;
-        var leafWidthPx = leafCoverage < 0.20 && rawLeafTotal > 0
-            ? Math.round(Math.min(rawBoxPx, Math.max(104, rawLeafTotal / Math.max(1, boxHeightPx * 0.36))))
-            : rawBoxPx;
-        var leafHeightPx = leafCoverage < 0.20 && rawLeafTotal > 0
-            ? Math.round(Math.min(rawHeightPx, Math.max(96, rawLeafTotal / Math.max(1, Math.max(1, rawBoxPx) * 0.32))))
-            : rawHeightPx;
-        var leafWidthCm = leafWidthPx > 0 ? (leafWidthPx / SCALE_PX_PER_CM) : 0;
-        var leafHeightCm = leafHeightPx > 0 ? clamp(leafHeightPx / SCALE_PX_PER_CM, 0.5, 22.0) : 0;
-
-        /* ── Validasi Spesies Selada Keriting (Mendukung Bibit di Tray maupun Dewasa) ── */
-        var hueScore      = (avgLeafHue >= 56 && avgLeafHue <= 122) ? (1 - Math.abs(avgLeafHue - 82) / 48) : 0;
-        hueScore = clamp(hueScore, 0, 1);
-        var greenScore    = clamp(greenRatio * 1.08, 0, 1);
-        var coverageScore = leafCoverage >= 0.025 ? clamp(0.55 + (leafCoverage / 0.25) * 0.45, 0.40, 1.0) : 0;
-        var hfScore       = clamp(highFreqRatio / 0.22, 0, 1);
-        var rawSimilarity = (hueScore * 0.28 + greenScore * 0.20 + coverageScore * 0.14 + leafTextureScore * 0.14 + contourScore * 0.12 + hfScore * 0.12) * 100;
-        if (darkDeepGreenRatio > 0.35) rawSimilarity *= Math.max(0.25, 1 - (darkDeepGreenRatio - 0.30));
-        if (nonLeafSatRatio > 0.15) rawSimilarity *= Math.max(0.20, 1 - nonLeafSatRatio * 1.5);
-        var similarityIndex = Number(clamp(rawSimilarity, 4.0, 98.4).toFixed(1));
-
+        // Validasi / Penolakan Foto Otomatis:
+        // Tolak jika cakupan tanaman < 8%, jumlah piksel daun < 1500, atau kerapatan daun < 10%
         var rejectReasons = [];
-        if (leafCoverage < 0.025) rejectReasons.push('Area daun selada keriting terlalu kecil atau tidak ditemukan (< 2.5%).');
-        if (greenRatio < 0.50) rejectReasons.push('Dominasi klorofil hijau segar selada keriting tidak mencukupi.');
-        if (avgLeafHue < 56 || avgLeafHue > 122 || darkDeepGreenRatio > 0.40) {
-            rejectReasons.push('Spektrum warna daun mengarah ke tanaman lain (bukan hijau segar khas selada keriting).');
+        if (leafCoverage < 0.08) {
+            rejectReasons.push('Cakupan tanaman ' + (leafCoverage * 100).toFixed(1) + '% (< 8% minimum).');
         }
-        if (avgLeafSat < 0.24) rejectReasons.push('Saturasi warna daun terlalu pucat/kusam untuk selada keriting.');
-        if (nonLeafSatRatio > 0.18) rejectReasons.push('Citra mengandung warna bunga, buah, atau tanaman/objek non-selada keriting.');
-        if (leafTextureScore < 0.18 || highFreqRatio < 0.07) {
-            rejectReasons.push('Struktur lipatan daun keriting (crispa) tidak terpenuhi — kemungkinan objek halus/non-daun.');
+        if (rawLeafTotal < 1500) {
+            rejectReasons.push('Jumlah piksel daun ' + rawLeafTotal + ' px (< 1500 piksel minimum).');
         }
-        if (ruffleRatio < 3.6) {
-            rejectReasons.push('Kontur tepi daun terlalu rata, bukan tepi bergelombang khas selada keriting.');
+        if (leafDensity < 0.10) {
+            rejectReasons.push('Kerapatan daun ' + (leafDensity * 100).toFixed(1) + '% (< 10% minimum).');
         }
-        if (similarityIndex < 62.0) rejectReasons.push('Indeks kemiripan morfologi selada keriting (' + similarityIndex + '%) di bawah standar minimum.');
 
         var isLettuce = (rejectReasons.length === 0);
-        var rejectReason = rejectReasons.length ? rejectReasons[0] : '';
+        var rejectReason = rejectReasons.length ? rejectReasons.join(' ') : '';
+        var similarityIndex = Number(clamp((greenRatio * 0.55 + Math.min(1, leafCoverage / 0.35) * 0.25 + Math.min(1, leafDensity / 0.55) * 0.20) * 100, 0, 99.5).toFixed(1));
 
-        // Kematangan berbasis morfologi riil (lebar daun + kerapatan kanopi + klorofil)
-        // Memastikan tanaman muda/bibit (lebar < 10.5 cm) tetap masuk fase Bibit, bukan Mendekati Panen
-        var widthFactor  = clamp(leafWidthCm / 15.0, 0.05, 1.05);
-        var covFactor    = clamp(leafCoverage / 0.72, 0.08, 1.0);
-        var healthFactor = clamp(greenRatio * 0.75 + (1 - yellowRatio - brownRatio) * 0.25, 0.2, 1.0);
-        var rawMorph = (widthFactor * 0.62 + covFactor * 0.26 + healthFactor * 0.12) * 100;
-        var maturityPct = 0;
-        if (isLettuce) {
-            if (leafWidthCm < 1.3 && leafCoverage < 0.03) {
-                maturityPct = clamp(rawMorph * 0.45, 5, 14);
-            } else if (leafWidthCm < 10.5) {
-                maturityPct = clamp(rawMorph, 22, 52);
-            } else if (leafWidthCm < 13.8) {
-                maturityPct = clamp(rawMorph, 65, 84);
-            } else {
-                maturityPct = clamp(rawMorph, 85, 96);
-            }
-        }
+        // Kematangan: K = min(100%, (0.85 * (L / 20) + 0.15 * RasioHijau) * 100%)
+        var rawK = (0.85 * (leafWidthCm / 20.0) + 0.15 * greenRatio) * 100.0;
+        var maturityPct = isLettuce ? clamp(rawK, 0, 100) : 0;
 
         // Klasifikasi Probabilitas Multi-Kelas 4 Tahap menggunakan Multi-Class Softmax:
-        // P(y=c | z) = exp(o_c / T) / sum_{j=1..4} exp(o_j / T)
         var pBenih = 0, pPertumbuhan = 0, pMendekati = 0, pSiap = 0;
         if (isLettuce) {
-            var centroids = [8.0, 38.0, 74.0, 92.0];   // Sentroid fitur fase: Benih, Bibit, Mendekati Panen, Masa Panen
+            var centroids = [8.0, 38.0, 74.0, 92.0];
             var taus      = [9.0, 18.0, 10.0, 9.0];
             var tempSoftmax = 2.2;
             var logits = centroids.map(function (mu, cIdx) {
@@ -340,7 +247,7 @@
             avgBrightness: avgBrightness,
             avgR: avgR / 255, avgG: avgG / 255, avgB: avgB / 255,
             counts: counts,
-            leafTotal: leafTotal,
+            leafTotal: rawLeafTotal,
             totalPixels: n,
             greenRatio: greenRatio,
             yellowRatio: yellowRatio,
@@ -348,6 +255,7 @@
             spotRatio: spotRatio,
             holeRatio: holeRatio,
             leafCoverage: leafCoverage,
+            leafDensity: leafDensity,
             irregularity: irregularity,
             leafWidthPx: leafWidthPx,
             leafWidthCm: leafWidthCm,
@@ -357,7 +265,7 @@
             isLettuce: isLettuce,
             rejectReason: rejectReason,
             similarityIndex: similarityIndex,
-            textureScore: leafTextureScore,
+            textureScore: leafDensity,
             stageProbs: {
                 benih: pBenih,
                 bibit: pPertumbuhan,
@@ -484,12 +392,33 @@
         function renderStoredPhotosGrid() {
             var grid = $('#cnnStoredPhotosGrid');
             var cntEl = $('#cnnStoredPhotosCount');
+            var thumbsEl = $('#cnnTrainedPhotosThumbs');
             var totalCnt = cnnStoredPhotos.length;
             var posCnt = 0, negCnt = 0;
             cnnStoredPhotos.forEach(function (it) { if (it.isLettuce) posCnt++; else negCnt++; });
-            if (cntEl) cntEl.textContent = totalCnt + ' Foto Tersimpan';
+            if (cntEl) cntEl.textContent = totalCnt + ' foto dilatih';
             if (grid) {
-                grid.textContent = 'Total: ' + totalCnt + ' (Valid: ' + posCnt + ' · Ditolak: ' + negCnt + ')';
+                grid.textContent = 'Total: ' + totalCnt + ' foto dilatih (Valid: ' + posCnt + ' · Ditolak: ' + negCnt + ')';
+            }
+            if (thumbsEl) {
+                if (!totalCnt) {
+                    thumbsEl.style.display = 'none';
+                    thumbsEl.innerHTML = '';
+                } else {
+                    thumbsEl.style.display = 'flex';
+                    thumbsEl.innerHTML = cnnStoredPhotos.slice(0, 12).map(function (it) {
+                        var badgeBg = it.isLettuce ? 'rgba(16,185,129,0.22)' : 'rgba(239,68,68,0.22)';
+                        var badgeCol = it.isLettuce ? '#4ade80' : '#f87171';
+                        return '<div class="trained-photo-chip" title="' + escHtml(it.file) + '">' +
+                            (it.thumb ? '<img src="' + it.thumb + '" alt="' + escHtml(it.file) + '">' : '<span>🖼️</span>') +
+                            '<div class="tpc-meta">' +
+                                '<b class="tpc-name">' + escHtml(it.file) + '</b>' +
+                                '<span class="tpc-status" style="background:' + badgeBg + ';color:' + badgeCol + '">foto dilatih</span>' +
+                            '</div>' +
+                            '<button type="button" class="tpc-del" data-del-photo="' + escHtml(it.id) + '" title="Hapus">&times;</button>' +
+                        '</div>';
+                    }).join('');
+                }
             }
         }
         function renderUploadedCompTable() {
@@ -750,16 +679,75 @@
 
             var dropZone = $('#cnnDropZone');
             var fileInput = $('#cnnFileInput');
+            var multiInput = $('#cnnMultiFileInput');
+            var folderInput = $('#cnnFolderInput');
+            var btnSingle = $('#btnCnnSingleUpload');
+            var btnMulti = $('#btnCnnMultiUpload');
+            var btnFolder = $('#btnCnnFolderUpload');
             var camBtn      = $('#cnnCamCapture');
             var resetBtn  = $('#cnnReset');
 
-            /* Dropzone drag & drop */
+            function isImageFile(f) {
+                if (!f) return false;
+                if (f.type && f.type.indexOf('image/') === 0) return true;
+                return /\.(jpe?g|png|webp|bmp|gif)$/i.test(f.name || '');
+            }
+
+            async function handleBatchFiles(fileList, sourceLabel) {
+                var imgs = Array.prototype.slice.call(fileList || []).filter(isImageFile);
+                if (!imgs.length) {
+                    core.toast('Tidak ada berkas gambar (JPG/PNG) yang ditemukan.');
+                    return;
+                }
+                userCleared = false;
+                if (imgs.length === 1) {
+                    handleFile(imgs[0]);
+                    return;
+                }
+                var batchEl = $('#cnnBatchStatus');
+                if (batchEl) {
+                    batchEl.style.display = 'block';
+                    batchEl.className = 'msg';
+                    batchEl.textContent = '⏳ Memproses ' + imgs.length + ' foto (' + sourceLabel + ')...';
+                }
+                var okCnt = 0, rejCnt = 0;
+                for (var idx = 0; idx < imgs.length; idx++) {
+                    if (batchEl) {
+                        batchEl.textContent = '⏳ Melatih foto ' + (idx + 1) + ' / ' + imgs.length + ': ' + imgs[idx].name;
+                    }
+                    var st = await handleFileAsync(imgs[idx]);
+                    if (st && st.isLettuce) okCnt++;
+                    else rejCnt++;
+                }
+                if (batchEl) {
+                    batchEl.className = 'msg good';
+                    batchEl.textContent = '✅ Selesai (' + sourceLabel + '): ' + imgs.length + ' foto dilatih (' + okCnt + ' valid, ' + rejCnt + ' ditolak).';
+                }
+                core.toast('Selesai melatih ' + imgs.length + ' foto (' + okCnt + ' valid, ' + rejCnt + ' ditolak).');
+            }
+
+            /* Dropzone & tombol pilihan upload (satuan, banyak gambar, 1 folder penuh) */
             if (dropZone && fileInput) {
                 dropZone.addEventListener('click', function () { fileInput.click(); });
                 fileInput.addEventListener('change', function () {
-                    var f = this.files[0];
-                    if (f) { userCleared = false; handleFile(f); }
+                    if (this.files && this.files.length) handleBatchFiles(this.files, 'Upload Satuan');
+                    this.value = '';
                 });
+                if (btnSingle) btnSingle.addEventListener('click', function () { fileInput.click(); });
+                if (btnMulti && multiInput) {
+                    btnMulti.addEventListener('click', function () { multiInput.click(); });
+                    multiInput.addEventListener('change', function () {
+                        if (this.files && this.files.length) handleBatchFiles(this.files, 'Banyak Gambar');
+                        this.value = '';
+                    });
+                }
+                if (btnFolder && folderInput) {
+                    btnFolder.addEventListener('click', function () { folderInput.click(); });
+                    folderInput.addEventListener('change', function () {
+                        if (this.files && this.files.length) handleBatchFiles(this.files, '1 Folder Penuh');
+                        this.value = '';
+                    });
+                }
 
                 ['dragenter', 'dragover'].forEach(function (ev) {
                     dropZone.addEventListener(ev, function (e) {
@@ -774,10 +762,8 @@
                     });
                 });
                 dropZone.addEventListener('drop', function (e) {
-                    var f = e.dataTransfer.files[0];
-                    if (f && f.type.indexOf('image/') === 0) {
-                        userCleared = false;
-                        handleFile(f);
+                    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+                        handleBatchFiles(e.dataTransfer.files, 'Drag & Drop');
                     }
                 });
             }
@@ -857,14 +843,24 @@
             if ($('#btnCnnClearPhotos')) {
                 $('#btnCnnClearPhotos').addEventListener('click', function () {
                     if (!cnnStoredPhotos.length) {
-                        core.toast('Tidak ada foto ditampung yang tersimpan.');
+                        core.toast('Tidak ada foto dilatih yang tersimpan.');
                         return;
                     }
                     var removed = cnnStoredPhotos.shift();
                     saveStoredPhotosAndRows();
                     renderStoredPhotosGrid();
                     if (core && core.backupNow) core.backupNow('cnn_photo_del');
-                    core.toast('1 foto dihapus (' + (removed.file || 'foto') + '). Tersisa: ' + cnnStoredPhotos.length + ' foto.');
+                    core.toast('1 foto dilatih dihapus (' + (removed.file || 'foto') + '). Tersisa: ' + cnnStoredPhotos.length + ' foto.');
+                });
+            }
+            if ($('#cnnTrainedPhotosThumbs')) {
+                $('#cnnTrainedPhotosThumbs').addEventListener('click', function (e) {
+                    var b = e.target.closest('[data-del-photo]');
+                    if (!b) return;
+                    var id = b.getAttribute('data-del-photo');
+                    cnnStoredPhotos = cnnStoredPhotos.filter(function (it) { return it.id !== id; });
+                    saveStoredPhotosAndRows();
+                    renderStoredPhotosGrid();
                 });
             }
             if ($('#cnnCompPredBody')) {
@@ -910,33 +906,42 @@
             renderComparisonChart(null);
         }
 
-        /* ── Handle File Unggahan ── */
-        function handleFile(file) {
-            currentFile = file;
-            var sizeKB = (file.size / 1024).toFixed(1);
+        /* ── Handle File Unggahan (Satuan & Batch/Folder Async) ── */
+        function handleFileAsync(file) {
+            return new Promise(function (resolve) {
+                currentFile = file;
+                var sizeKB = (file.size / 1024).toFixed(1);
 
-            var preview = $('#cnnUploadPreview');
-            var nameEl  = $('#cnnUploadName');
-            if (preview) preview.style.display = 'block';
-            if (nameEl)  nameEl.textContent = '📎 ' + file.name + ' (' + sizeKB + ' KB)';
+                var preview = $('#cnnUploadPreview');
+                var nameEl  = $('#cnnUploadName');
+                if (preview) preview.style.display = 'block';
+                if (nameEl)  nameEl.textContent = '📎 ' + file.name + ' (' + sizeKB + ' KB)';
 
-            var reader = new FileReader();
-            reader.onload = function (ev) {
-                var dataUrl = ev.target.result;
-                currentDataUrl = dataUrl;
+                var reader = new FileReader();
+                reader.onerror = function () { resolve(null); };
+                reader.onload = function (ev) {
+                    var dataUrl = ev.target.result;
+                    currentDataUrl = dataUrl;
 
-                var img = new Image();
-                img.onload = function () {
-                    var origImg = $('#cnnOrigImg');
-                    var placeholder = $('#cnnOrigPlaceholder');
-                    if (origImg) { origImg.src = dataUrl; origImg.style.display = 'block'; }
-                    if (placeholder) placeholder.style.display = 'none';
+                    var img = new Image();
+                    img.onerror = function () { resolve(null); };
+                    img.onload = function () {
+                        var origImg = $('#cnnOrigImg');
+                        var placeholder = $('#cnnOrigPlaceholder');
+                        if (origImg) { origImg.src = dataUrl; origImg.style.display = 'block'; }
+                        if (placeholder) placeholder.style.display = 'none';
 
-                    processImage(img, file, dataUrl);
+                        processImage(img, file, dataUrl);
+                        resolve(currentStats);
+                    };
+                    img.src = dataUrl;
                 };
-                img.src = dataUrl;
-            };
-            reader.readAsDataURL(file);
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function handleFile(file) {
+            handleFileAsync(file);
         }
 
         /* ── Proses Segmentasi & Analisis ── */
@@ -1263,16 +1268,16 @@
             if ($('#kpiHumVal'))  $('#kpiHumVal').textContent  = num(humCur, 0) + ' %';
             if (r) {
                 var dSoil = soilCur - 70;
-                var soilBadge = Math.abs(dSoil) <= 8 ? 'Optimal' : (dSoil < 0 ? 'Kering' : 'Basah');
+                var soilBadge = soilCur < 65 ? 'Kering · Pompa ON' : (soilCur > 78 ? 'Basah · Pompa OFF' : 'Normal (65–78%)');
                 if ($('#kpiSoilDelta')) {
                     $('#kpiSoilDelta').textContent = (dSoil >= 0 ? '+' : '') + dSoil.toFixed(0) + '% (' + soilBadge + ')';
-                    $('#kpiSoilDelta').style.color = soilBadge === 'Optimal' ? '#34d399' : '#f87171';
+                    $('#kpiSoilDelta').style.color = soilBadge.indexOf('Normal') === 0 ? '#34d399' : '#f87171';
                 }
                 var dHum = humCur - 70;
-                var humBadge = Math.abs(dHum) <= 10 ? 'Ideal' : (dHum < 0 ? 'Kering' : 'Lembab');
+                var humBadge = humCur < 60 ? 'Kering (<60%)' : (humCur > 80 ? 'Lembab (>80%)' : 'Ideal (60–80%)');
                 if ($('#kpiHumDelta')) {
                     $('#kpiHumDelta').textContent = (dHum >= 0 ? '+' : '') + dHum.toFixed(0) + '% (' + humBadge + ')';
-                    $('#kpiHumDelta').style.color = humBadge === 'Ideal' ? '#34d399' : '#facc15';
+                    $('#kpiHumDelta').style.color = humBadge.indexOf('Ideal') === 0 ? '#34d399' : '#facc15';
                 }
             } else {
                 if ($('#kpiSoilDelta')) { $('#kpiSoilDelta').textContent = '0% (Standby)'; $('#kpiSoilDelta').style.color = 'var(--muted)'; }
