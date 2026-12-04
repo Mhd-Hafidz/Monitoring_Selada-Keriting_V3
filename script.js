@@ -8,7 +8,7 @@
     var DEF = {
         firebase: 'https://smart-farming-selada-default-rtdb.asia-southeast1.firebasedatabase.app/kelompok2.json',
         poll: 2000, fetchN: 60, unit: 'C', clock: '24', theme: 'system',
-        ver: 3, dry: 65, wet: 78, camIp: '', portalIp: '192.168.4.2', autoCam: true,
+        ver: 3, dry: 65, wet: 78, camIp: '', portalIp: '192.168.4.2', autoCam: true, autoSync: true,
         reportEmail: 'yahyailham897@gmail.com', reportEmail2: 'mhdhafidz36998@gmail.com', reportEmail3: 'jaudahdariah86@gmail.com',
         plantDate: '2026-11-21', plantLocked: true, plantMigrated12: true, harvestDay: 42,
         rules: { dry: { on: true }, wet: { on: true }, tmax: { on: true, v: 32 }, tmin: { on: true, v: 15 }, hmin: { on: true, v: 60 }, off: { on: true, v: 15 } }
@@ -135,6 +135,24 @@
         if (/^(0|off|false|mati)$/.test(t)) return false;
         return undefined;
     }
+    function isDummyOrInvalidSensorRow(o) {
+        if (!o || typeof o !== 'object') return true;
+        if (o.is_dummy || o.dummy || o.isDummy || o.mock || o.isMock) return true;
+        var flds = [o.source, o.mode, o.hasil, o.keterangan, o.status];
+        for (var i = 0; i < flds.length; i++) {
+            var txt = String(flds[i] || '').toLowerCase();
+            if (txt && (txt.indexOf('dummy') >= 0 || txt.indexOf('mock') >= 0 || txt.indexOf('simulasi') >= 0 || txt.indexOf('standby') >= 0)) {
+                return true;
+            }
+        }
+        var suhu = Number(o.suhu);
+        var udara = Number(o.udara !== undefined ? o.udara : o.kelembapan_udara);
+        var tanah = Number(o.tanah !== undefined ? o.tanah : o.kelembapan_tanah);
+        if (!isFinite(suhu) || !isFinite(udara) || !isFinite(tanah)) return true;
+        if (tanah === 0 && suhu === 0 && udara === 0) return true;
+        if (tanah < 0 || tanah > 100 || udara < 0 || udara > 100 || suhu < -20 || suhu > 85) return true;
+        return false;
+    }
     function norm(o, t) {
         var r = { t: t, suhu: Number(o.suhu), udara: Number(o.kelembapan_udara), tanah: Number(o.kelembapan_tanah) }, p = pumpField(o);
         if (p !== undefined) r.pump = p;
@@ -144,10 +162,12 @@
     }
     function parse(j) {
         if (!j || typeof j !== 'object') return [];
-        if (typeof j.suhu !== 'undefined') return [norm(j, Date.now())];
-        return Object.keys(j).sort().filter(function (k) { return j[k] && typeof j[k] === 'object'; })
+        if (typeof j.suhu !== 'undefined') {
+            return isDummyOrInvalidSensorRow(j) ? [] : [norm(j, Date.now())];
+        }
+        return Object.keys(j).sort().filter(function (k) { return j[k] && typeof j[k] === 'object' && !isDummyOrInvalidSensorRow(j[k]); })
             .map(function (k) { return norm(j[k], pushTime(k) || Date.now()); })
-            .filter(function (r) { return isFinite(r.tanah); });
+            .filter(function (r) { return isFinite(r.tanah) && !isDummyOrInvalidSensorRow(r); });
     }
     async function fetchRows(url, n, signalMs) {
         var ctrl = new AbortController();
@@ -228,7 +248,7 @@
     }
 
     function enrichCapturedRow(r, fallbackKey) {
-        if (!r || typeof r !== 'object') return null;
+        if (isDummyOrInvalidSensorRow(r)) return null;
         var tanah = Number(r.tanah !== undefined ? r.tanah : r.kelembapan_tanah);
         if (!isFinite(tanah)) return null;
         var suhu = Number(r.suhu);
@@ -437,7 +457,12 @@
         el.className = 'msg good';
         el.textContent = 'Backup otomatis aktif · Terakhir: ' + tStr + ' (' + count + ' data permanen' + (extra ? ', ' + extra : '') + ').';
     }
+    function isAutoBackupReason(reason) {
+        var r = String(reason || 'auto').toLowerCase();
+        return r === 'sensor' || r === 'auto' || r === 'auto_10m' || r === 'hidden' || r === 'pagehide';
+    }
     async function runAutoBackup(reason) {
+        if (!autoSync.enabled && isAutoBackupReason(reason)) return;
         var payload = collectBackupPayload();
         lastBkAt = payload.savedAt;
         try { safeJsonSet(BK_MIRROR_KEY, payload); } catch (e) { }
@@ -483,6 +508,10 @@
         updateBackupStatusUI(payload.savedAt, payload.capturedRows.length);
     }
     function scheduleAutoBackup(reason, immediate) {
+        if (!autoSync.enabled && isAutoBackupReason(reason)) {
+            clearTimeout(bkTimer);
+            return;
+        }
         if (immediate) {
             clearTimeout(bkTimer);
             runAutoBackup(reason);
@@ -628,20 +657,37 @@
     }
 
     var AUTO_CAP_AT_KEY = 'selada_last_autocap_at';
+    var AUTO_SYNC_ENABLED_KEY = 'selada_auto_sync_enabled_v1';
     var AUTO_CAP_INTERVAL_MS = 10 * 60 * 1000; // 600.000 ms (600 detik = 10 menit)
     var AUTO_CAP_MIN_GAP_MS = 570 * 1000;      // 570 detik toleransi cegah duplikasi antar tab/hybrid
     var lastHighlightedRowId = '';
     var pendingCloudScrollBottom = false;
     var lastRenderedCloudSig = '';
 
+    function loadAutoSyncLocal() {
+        try {
+            var v = localStorage.getItem(AUTO_SYNC_ENABLED_KEY);
+            if (v === '0' || v === 'false') return false;
+            if (v === '1' || v === 'true') return true;
+        } catch (e) { }
+        return S.autoSync !== false;
+    }
+
+    function saveAutoSyncLocal(flag) {
+        S.autoSync = !!flag;
+        try { localStorage.setItem(AUTO_SYNC_ENABLED_KEY, flag ? '1' : '0'); } catch (e) { }
+        try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { }
+    }
+
     var autoSync = {
+        enabled: loadAutoSyncLocal(),
         intervalMs: AUTO_CAP_INTERVAL_MS,
         lastSyncAt: 0,
         nextSyncAt: 0,
         busy: false,
         started: false,
-        status: 'ok',
-        statusText: 'Auto-Sync 10 Menit Aktif',
+        status: loadAutoSyncLocal() ? 'ok' : 'paused',
+        statusText: loadAutoSyncLocal() ? 'Auto-Sync 10 Menit Aktif' : 'Auto-Sync Dijeda (OFF)',
         errorMsg: '',
         retriedOnce: false,
         tickTimer: 0,
@@ -655,13 +701,33 @@
         return mm + ':' + ss;
     }
 
+    function applyToggleButtonState(btnId, badgeId, enabled) {
+        var btn = $(btnId);
+        var badge = $(badgeId);
+        if (btn) {
+            btn.classList.toggle('is-on', !!enabled);
+            btn.classList.toggle('is-off', !enabled);
+            btn.setAttribute('aria-checked', String(!!enabled));
+        }
+        if (badge) {
+            badge.textContent = enabled ? 'AUTO-SYNC: ON' : 'AUTO-SYNC: OFF';
+        }
+    }
+
     function updateAutoSyncStatusUI() {
         var now = Date.now();
+        var enabled = !!autoSync.enabled;
         var lastTxt = autoSync.lastSyncAt > 0 ? (fmtTimestamp(autoSync.lastSyncAt) + ' WIB') : 'Belum ada';
         var remMs = autoSync.nextSyncAt > 0 ? Math.max(0, autoSync.nextSyncAt - now) : AUTO_CAP_INTERVAL_MS;
-        var countTxt = autoSync.busy ? '00:00' : fmtCountdownMmSs(remMs);
-        var stateAttr = autoSync.busy ? 'syncing' : (autoSync.status === 'error' ? 'error' : 'ok');
-        var stateLabel = autoSync.busy ? 'Mengambil data asli Firebase…' : (autoSync.statusText || 'Auto-Sync 10 Menit Aktif');
+        var countTxt = !enabled ? 'OFF' : (autoSync.busy ? '00:00' : fmtCountdownMmSs(remMs));
+        var stateAttr = !enabled ? 'paused' : (autoSync.busy ? 'syncing' : (autoSync.status === 'error' ? 'error' : 'ok'));
+        var stateLabel = autoSync.busy
+            ? 'Mengambil data asli Firebase…'
+            : (!enabled ? 'Auto-Sync Dijeda (OFF)' : (autoSync.statusText || 'Auto-Sync 10 Menit Aktif'));
+
+        applyToggleButtonState('#btnHeaderAutoSyncToggle', '#headerAutoSyncBadge', enabled);
+        applyToggleButtonState('#btnCloudAutoSyncToggle', '#cloudAutoSyncBadge', enabled);
+        applyToggleButtonState('#btnHistAutoSyncToggle', '#histAutoSyncBadge', enabled);
 
         // Dashboard indicator
         var pill = $('#cloudSyncStatusPill');
@@ -672,7 +738,9 @@
         var btnMainLbl = $('#btnCapturePermanentText');
         if (pill) {
             pill.setAttribute('data-state', stateAttr);
-            pill.title = autoSync.errorMsg || 'Sinkronisasi otomatis setiap 10 menit (600 detik)';
+            pill.title = !enabled
+                ? 'Auto-Sync 10 Menit sedang OFF (mencegah pengambilan data dummy saat offline/pengujian)'
+                : (autoSync.errorMsg || 'Sinkronisasi otomatis setiap 10 menit (600 detik)');
         }
         if (stTxt) stTxt.textContent = stateLabel;
         if (lsTxt) lsTxt.textContent = lastTxt;
@@ -689,13 +757,104 @@
         var hBtnLbl = $('#histCaptureNowText');
         if (hPill) {
             hPill.setAttribute('data-state', stateAttr);
-            hPill.title = autoSync.errorMsg || 'Sinkronisasi otomatis setiap 10 menit (600 detik)';
+            hPill.title = pill ? pill.title : '';
         }
         if (hStTxt) hStTxt.textContent = stateLabel;
         if (hLsTxt) hLsTxt.textContent = lastTxt;
         if (hCdTxt) hCdTxt.textContent = countTxt;
         if (hBtn) hBtn.disabled = autoSync.busy;
         if (hBtnLbl) hBtnLbl.textContent = autoSync.busy ? 'Mengambil…' : 'Ambil Sekarang';
+    }
+
+    function stopAutoCaptureScheduler() {
+        if (autoSync.tickTimer) {
+            clearInterval(autoSync.tickTimer);
+            autoSync.tickTimer = 0;
+        }
+        autoSync.started = false;
+        autoSync.nextSyncAt = 0;
+        autoSync.retriedOnce = false;
+        updateAutoSyncStatusUI();
+    }
+
+    async function syncStatusFromBackend() {
+        var localHasExplicit = false;
+        try {
+            var rawLocal = localStorage.getItem(AUTO_SYNC_ENABLED_KEY);
+            localHasExplicit = (rawLocal === '0' || rawLocal === '1' || rawLocal === 'true' || rawLocal === 'false');
+        } catch (e) { }
+        try {
+            var res = await fetch(camApiBase() + '/api/sync-status', { cache: 'no-store' });
+            if (!res.ok) return autoSync.enabled;
+            var j = await res.json();
+            if (j && typeof j.enabled === 'boolean') {
+                if (j.persisted) {
+                    autoSync.enabled = j.enabled;
+                    saveAutoSyncLocal(j.enabled);
+                } else if (localHasExplicit && autoSync.enabled !== j.enabled) {
+                    await fetch(camApiBase() + '/api/sync-status', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ enabled: !!autoSync.enabled }),
+                        cache: 'no-store'
+                    });
+                } else {
+                    autoSync.enabled = j.enabled;
+                    saveAutoSyncLocal(j.enabled);
+                }
+            }
+        } catch (e) { }
+        if (!autoSync.enabled) {
+            autoSync.status = 'paused';
+            autoSync.statusText = 'Auto-Sync Dijeda (OFF)';
+        } else if (autoSync.status === 'paused') {
+            autoSync.status = 'ok';
+            autoSync.statusText = 'Auto-Sync 10 Menit Aktif';
+        }
+        updateAutoSyncStatusUI();
+        return autoSync.enabled;
+    }
+
+    async function setAutoSyncEnabled(nextState, opts) {
+        opts = opts || {};
+        var flag = !!nextState;
+        autoSync.enabled = flag;
+        saveAutoSyncLocal(flag);
+
+        if (!flag) {
+            autoSync.status = 'paused';
+            autoSync.statusText = 'Auto-Sync Dijeda (OFF)';
+            autoSync.errorMsg = '';
+            stopAutoCaptureScheduler();
+            // Hentikan timer polling foto berkala / retry kamera otomatis saat Auto-Sync OFF
+            if (cam.run && cam.mode !== 'stream') {
+                camStop(true, false);
+                camSetAutoStatus('idle', 'Auto-Sync OFF — polling kamera berkala dihentikan.');
+            }
+        } else {
+            autoSync.status = 'ok';
+            autoSync.statusText = 'Auto-Sync 10 Menit Aktif';
+            autoSync.errorMsg = '';
+            startAutoCaptureScheduler(true);
+        }
+        updateAutoSyncStatusUI();
+
+        if (!opts.skipServer) {
+            try {
+                await fetch(camApiBase() + '/api/sync-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enabled: flag }),
+                    cache: 'no-store'
+                });
+            } catch (e) { }
+        }
+        if (!opts.silent) {
+            toast(flag
+                ? 'Auto-Sync 10 Menit diaktifkan (ON). Siklus sinkronisasi dimulai ulang.'
+                : 'Auto-Sync 10 Menit dimatikan (OFF). Tidak ada pengambilan/penyimpanan otomatis.');
+        }
+        return flag;
     }
 
     function deletedCapSet() {
@@ -810,7 +969,7 @@
     }
 
     async function syncPassiveFromLocalServer() {
-        if (autoSync.busy) return;
+        if (!autoSync.enabled || autoSync.busy) return;
         try {
             var res = await fetch(camApiBase() + '/api/captured/status', { cache: 'no-store' });
             if (!res.ok) return;
@@ -830,8 +989,14 @@
         } catch (e) { }
     }
 
-    function startAutoCaptureScheduler() {
-        if (autoSync.started) return;
+    function startAutoCaptureScheduler(forceRestart) {
+        if (!autoSync.enabled) {
+            stopAutoCaptureScheduler();
+            return;
+        }
+        if (autoSync.started && !forceRestart) return;
+        clearInterval(autoSync.tickTimer);
+        autoSync.tickTimer = 0;
         autoSync.started = true;
 
         var savedLast = autoSync.lastSyncAt || 0;
@@ -856,10 +1021,14 @@
             // Belum pernah ada data -> jalankan pengambilan pertama segera
             autoSync.nextSyncAt = now + 1500;
         }
+        autoSync.passiveTick = 0;
         updateAutoSyncStatusUI();
 
-        clearInterval(autoSync.tickTimer);
         autoSync.tickTimer = setInterval(function () {
+            if (!autoSync.enabled) {
+                stopAutoCaptureScheduler();
+                return;
+            }
             updateAutoSyncStatusUI();
             if (autoSync.busy) return;
             var cur = Date.now();
@@ -915,6 +1084,12 @@
         opts = opts || {};
         var isManual = opts.manual !== undefined ? !!opts.manual : !opts.silent;
         var triggerType = opts.trigger || (isManual ? 'manual' : 'auto_10m');
+
+        // Blokir eksekusi otomatis jika Auto-Sync sedang OFF
+        if (!isManual && !autoSync.enabled) {
+            updateAutoSyncStatusUI();
+            return null;
+        }
 
         // Hindari tumpang tindih request (overlapping guard)
         if (autoSync.busy) {
@@ -1001,11 +1176,17 @@
                 var syncMeta = sd.sync || {};
                 var recTsMs = Number((sd.row && sd.row.t) || syncMeta.last_sync_ms || Date.now());
                 autoSync.lastSyncAt = recTsMs;
-                autoSync.nextSyncAt = (Number(syncMeta.next_sync_ms) > Date.now())
-                    ? Number(syncMeta.next_sync_ms)
-                    : (recTsMs + AUTO_CAP_INTERVAL_MS);
-                autoSync.status = 'ok';
-                autoSync.statusText = 'Auto-Sync 10 Menit Aktif';
+                if (autoSync.enabled) {
+                    autoSync.nextSyncAt = (Number(syncMeta.next_sync_ms) > Date.now())
+                        ? Number(syncMeta.next_sync_ms)
+                        : (recTsMs + AUTO_CAP_INTERVAL_MS);
+                    autoSync.status = 'ok';
+                    autoSync.statusText = 'Auto-Sync 10 Menit Aktif';
+                } else {
+                    autoSync.nextSyncAt = 0;
+                    autoSync.status = 'paused';
+                    autoSync.statusText = 'Auto-Sync Dijeda (OFF)';
+                }
                 autoSync.errorMsg = '';
                 autoSync.retriedOnce = false;
 
@@ -1036,8 +1217,8 @@
             merge(freshRows);
             net = true;
             var r = freshRows[freshRows.length - 1] || last();
-            if (!r || !isFinite(Number(r.tanah))) {
-                throw new Error('Belum ada data sensor asli dari Firebase.');
+            if (!r || isDummyOrInvalidSensorRow(r)) {
+                throw new Error('Belum ada data sensor asli yang valid dari Firebase (data dummy/standby ditolak).');
             }
 
             var nowMs = Date.now();
@@ -1115,9 +1296,9 @@
             cloudPage = 1;
 
             autoSync.lastSyncAt = nowMs;
-            autoSync.nextSyncAt = nowMs + AUTO_CAP_INTERVAL_MS;
-            autoSync.status = 'ok';
-            autoSync.statusText = 'Auto-Sync 10 Menit Aktif';
+            autoSync.nextSyncAt = autoSync.enabled ? (nowMs + AUTO_CAP_INTERVAL_MS) : 0;
+            autoSync.status = autoSync.enabled ? 'ok' : 'paused';
+            autoSync.statusText = autoSync.enabled ? 'Auto-Sync 10 Menit Aktif' : 'Auto-Sync Dijeda (OFF)';
             autoSync.errorMsg = '';
             autoSync.retriedOnce = false;
 
@@ -1149,10 +1330,15 @@
                     autoSync.statusText = 'Gagal sinkron · Siklus 10m lanjut';
                 }
             } else {
-                if (!autoSync.nextSyncAt || autoSync.nextSyncAt <= Date.now()) {
-                    autoSync.nextSyncAt = Date.now() + AUTO_CAP_INTERVAL_MS;
+                if (!autoSync.enabled) {
+                    autoSync.nextSyncAt = 0;
+                    autoSync.statusText = 'Gagal ambil · Auto-Sync OFF';
+                } else {
+                    if (!autoSync.nextSyncAt || autoSync.nextSyncAt <= Date.now()) {
+                        autoSync.nextSyncAt = Date.now() + AUTO_CAP_INTERVAL_MS;
+                    }
+                    autoSync.statusText = 'Gagal ambil · Timer 10m tetap jalan';
                 }
-                autoSync.statusText = 'Gagal ambil · Timer 10m tetap jalan';
                 toast('Gagal mengambil data Firebase: ' + msg);
             }
             return null;
@@ -1917,6 +2103,11 @@
     function camFail() {
         if (!cam.run) return;
         camStop(true, true);
+        if (!autoSync.enabled) {
+            camSetAutoStatus('idle', 'Auto-Sync OFF — retry otomatis kamera dihentikan.');
+            camIdle();
+            return;
+        }
         cam.run = true;
         cam.retry++;
         camSetAutoStatus('scanning', 'Menunggu kamera ' + S.camIp + ' di WiFi lokal…');
@@ -1924,17 +2115,25 @@
             ? 'Halaman https tidak bisa memuat kamera http langsung. Buka lewat server lokal http://localhost:5000.'
             : 'Pastikan terhubung di jaringan WiFi lokal yang sama; kamera akan langsung masuk begitu merespons tanpa perlu reset alat.');
         cam.timer = setTimeout(function () {
-            if (cam.run) camLoad();
+            if (cam.run && autoSync.enabled) camLoad();
         }, 2500);
     }
     function camNextPhoto() {
         if (!cam.run) return;
+        if (!autoSync.enabled) {
+            camStop(true, false);
+            camSetAutoStatus('idle', 'Auto-Sync OFF — foto berkala dihentikan.');
+            camIdle();
+            return;
+        }
         var im = new Image(); cam.pre = im;
         im.decoding = 'async';
         im.onload = function () {
             if (!cam.run || cam.pre !== im) return;
             camimg.src = im.src; cam.retry = 0; cam.live = true; camOk();
-            cam.timer = setTimeout(camNextPhoto, cam.interval);
+            if (autoSync.enabled) {
+                cam.timer = setTimeout(camNextPhoto, cam.interval);
+            }
         };
         im.onerror = camFail;
         im.src = camUrl('/capture');
@@ -1977,7 +2176,7 @@
         if ($('#camip')) $('#camip').value = S.camIp || '';
         if ($('#portalip')) $('#portalip').value = S.portalIp || '';
         updatePortalLink();
-        if (S.camIp && !cam.run && cam.want !== false) camStart();
+        if (S.camIp && !cam.run && cam.want !== false && autoSync.enabled) camStart();
         else if (!cam.run) camIdle();
         renderGallery();
     }
@@ -2421,6 +2620,20 @@
     function bind() {
         if ($('#retry')) $('#retry').addEventListener('click', restart);
 
+        // Auto-Sync (10 Menit) Toggle Switches (Header, Dashboard Table, History)
+        ['#btnHeaderAutoSyncToggle', '#btnCloudAutoSyncToggle', '#btnHistAutoSyncToggle'].forEach(function (sel) {
+            var btn = $(sel);
+            if (!btn) return;
+            btn.addEventListener('click', async function () {
+                btn.disabled = true;
+                try {
+                    await setAutoSyncEnabled(!autoSync.enabled);
+                } finally {
+                    btn.disabled = false;
+                }
+            });
+        });
+
         // Permanent Cloud Capture Table Actions (Manual "Ambil Sekarang" di luar jadwal 10 menit)
         if ($('#btnCapturePermanent')) {
             $('#btnCapturePermanent').addEventListener('click', async function () {
@@ -2815,6 +3028,8 @@
         cameraProxyOk: function () { return cam.proxyOk; },
         captured: function () { return capturedRows; },
         captureNow: captureNow,
+        isAutoSyncEnabled: function () { return !!autoSync.enabled; },
+        setAutoSyncEnabled: setAutoSyncEnabled,
         autoSyncStatus: function () { return Object.assign({}, autoSync); },
         updateAutoSyncUI: updateAutoSyncStatusUI,
         deleteCaptured: deleteCaptured,
@@ -2875,8 +3090,10 @@
     });
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'hidden') {
-            try { runAutoBackup('hidden'); } catch (e) { }
-        } else if (document.visibilityState === 'visible' && autoSync.started) {
+            if (autoSync.enabled) {
+                try { runAutoBackup('hidden'); } catch (e) { }
+            }
+        } else if (document.visibilityState === 'visible' && autoSync.enabled && autoSync.started) {
             updateAutoSyncStatusUI();
             if (!autoSync.busy && autoSync.nextSyncAt > 0 && Date.now() >= autoSync.nextSyncAt) {
                 captureNow({ silent: true, manual: false, trigger: 'auto_10m' });
@@ -2885,8 +3102,9 @@
             }
         }
     });
-    // Saat perangkat terhubung ke jaringan WiFi lagi, langsung masuk ke IP kamera & cek jadwal sinkronisasi 10 menit
+    // Saat perangkat terhubung ke jaringan WiFi lagi, langsung masuk ke IP kamera & cek jadwal sinkronisasi 10 menit (jika Auto-Sync ON)
     window.addEventListener('online', function () {
+        if (!autoSync.enabled) return;
         if (page === 'kamera' && S.camIp && !cam.live && cam.want !== false) {
             camStart();
         }
@@ -2910,11 +3128,18 @@
     function unlock() {
         document.body.classList.remove('locked'); $('#login').hidden = true;
         $('#uemail').textContent = AUTH.email;
+        updateAutoSyncStatusUI();
         if (!polling) {
             polling = true;
-            autoRestoreIfDamaged(false)
+            Promise.all([
+                autoRestoreIfDamaged(false).catch(function () { return false; }),
+                syncStatusFromBackend().catch(function () { return autoSync.enabled; })
+            ])
                 .then(function () { return loadCaptured(); })
-                .finally(function () { startAutoCaptureScheduler(); });
+                .finally(function () {
+                    if (autoSync.enabled) startAutoCaptureScheduler();
+                    else stopAutoCaptureScheduler();
+                });
             poll();
         }
         checkLocalBackend(true);
