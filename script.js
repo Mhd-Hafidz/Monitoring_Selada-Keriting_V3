@@ -1192,6 +1192,11 @@
 
                 if (!sd.skipped && sd.row) {
                     lastHighlightedRowId = String(sd.row.id || '');
+                    var sdDk = rowDateKeyWib(sd.row);
+                    if (isWithinCloudDecRange(sdDk)) {
+                        selectedCloudDate = sdDk;
+                        try { localStorage.setItem(CLOUD_DATE_KEY, sdDk); } catch (eD) { }
+                    }
                     pendingCloudScrollBottom = true;
                 }
                 lastRenderedCloudSig = '';
@@ -1303,6 +1308,11 @@
             autoSync.retriedOnce = false;
 
             lastHighlightedRowId = rec.id;
+            var recDk = rowDateKeyWib(rec);
+            if (isWithinCloudDecRange(recDk)) {
+                selectedCloudDate = recDk;
+                try { localStorage.setItem(CLOUD_DATE_KEY, recDk); } catch (eD) { }
+            }
             pendingCloudScrollBottom = true;
             lastRenderedCloudSig = '';
             try { localStorage.setItem(AUTO_CAP_AT_KEY, String(nowMs)); } catch (e) { }
@@ -1728,6 +1738,179 @@
 
     /* ================= Render Dashboard ================= */
     var dbSeries = 'tanah';
+    var CLOUD_DEC_YEAR = 2026;
+    var CLOUD_DEC_MIN_DAY = 2;
+    var CLOUD_DEC_MAX_DAY = 26;
+    var CLOUD_DATE_KEY = 'selada_cloud_selected_date_v1';
+    var selectedCloudDate = (function () {
+        try {
+            var saved = localStorage.getItem(CLOUD_DATE_KEY);
+            if (/^2026-12-(0[2-9]|1\d|2[0-6])$/.test(saved || '')) return saved;
+        } catch (e) { }
+        return '';
+    })();
+
+    function getDecDateRangeList() {
+        var list = [];
+        for (var d = CLOUD_DEC_MIN_DAY; d <= CLOUD_DEC_MAX_DAY; d++) {
+            list.push('2026-12-' + String(d).padStart(2, '0'));
+        }
+        return list;
+    }
+
+    function rowDateKeyWib(row) {
+        var ts = (row && row.ts) ? String(row.ts) : fmtTimestamp(row && row.t);
+        var m = /^(\d{4}-\d{2}-\d{2})/.exec(ts);
+        return m ? m[1] : '';
+    }
+
+    function isWithinCloudDecRange(dateStr) {
+        return /^2026-12-(0[2-9]|1\d|2[0-6])$/.test(String(dateStr || ''));
+    }
+
+    function fmtDecShort(dateStr) {
+        var m = /^\d{4}-12-(\d{2})$/.exec(String(dateStr || ''));
+        return m ? (Number(m[1]) + ' Des') : String(dateStr || '—');
+    }
+
+    function ensureSelectedCloudDate(groupedByDate) {
+        var validDates = getDecDateRangeList();
+        if (isWithinCloudDecRange(selectedCloudDate)) {
+            if (groupedByDate[selectedCloudDate] && groupedByDate[selectedCloudDate].length) return selectedCloudDate;
+        }
+        for (var i = validDates.length - 1; i >= 0; i--) {
+            if (groupedByDate[validDates[i]] && groupedByDate[validDates[i]].length) {
+                selectedCloudDate = validDates[i];
+                return selectedCloudDate;
+            }
+        }
+        var todayKey = fmtTimestamp(Date.now()).slice(0, 10);
+        if (isWithinCloudDecRange(todayKey)) {
+            selectedCloudDate = todayKey;
+            return selectedCloudDate;
+        }
+        selectedCloudDate = validDates[0];
+        return selectedCloudDate;
+    }
+
+    function renderCloudDateTabs(groupedByDate, activeDate) {
+        var host = $('#cloudDateTabs');
+        var infoEl = $('#cloudDateFilterInfo');
+        if (!host) return;
+        var validDates = getDecDateRangeList();
+        var html = '';
+        validDates.forEach(function (dk) {
+            var cnt = (groupedByDate[dk] && groupedByDate[dk].length) || 0;
+            var isAct = dk === activeDate;
+            var dayNum = Number(dk.slice(-2));
+            html += '<button type="button" role="tab" class="cdf-tab' + (isAct ? ' active' : '') + (cnt > 0 ? ' has-data' : '') + '" ' +
+                'data-cloud-date="' + dk + '" aria-selected="' + String(isAct) + '" title="' + dayNum + ' Desember 2026 (' + cnt + ' data)">' +
+                '<span class="cdf-day">' + dayNum + ' Des</span>' +
+                '<span class="cdf-cnt">' + cnt + '</span>' +
+                '</button>';
+        });
+        host.innerHTML = html;
+        if (infoEl) {
+            var activeCnt = (groupedByDate[activeDate] && groupedByDate[activeDate].length) || 0;
+            infoEl.textContent = 'Tanggal ' + fmtDecShort(activeDate) + ' 2026 · ' + activeCnt + ' data';
+        }
+    }
+
+    function renderCloudHistoryChart(rowsForDate, activeDate) {
+        var host = $('#cloudHistoryChart');
+        var lbl = $('#cloudHistoryChartDateLabel');
+        var ro = $('#cloudHistoryChartReadout');
+        var unitEl = $('#cloudChartTempUnit');
+        if (lbl) lbl.textContent = fmtDecShort(activeDate) + ' 2026';
+        if (unitEl) unitEl.textContent = tu();
+        if (!host) return;
+
+        if (!rowsForDate || !rowsForDate.length) {
+            host.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:160px;color:var(--muted);font-size:12.5px">Belum ada data tersimpan pada tanggal ' + escHtml(fmtDecShort(activeDate)) + ' 2026.</div>';
+            if (ro) ro.textContent = 'Tidak ada data untuk tanggal ' + fmtDecShort(activeDate) + ' 2026.';
+            return;
+        }
+
+        var w = Math.max(host.clientWidth || 680, 320), h = 210;
+        var m = { l: 40, r: 16, t: 16, b: 28 };
+        var iw = w - m.l - m.r, ih = h - m.t - m.b;
+        var n = rowsForDate.length;
+        var X = function (idx) { return n === 1 ? (m.l + iw / 2) : (m.l + (idx / (n - 1)) * iw); };
+        var Y = function (v) { return m.t + (1 - Math.max(0, Math.min(100, v)) / 100) * ih; };
+
+        var out = '';
+        [0, 25, 50, 75, 100].forEach(function (tk) {
+            var y = Y(tk);
+            out += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="rgba(255,255,255,0.08)"/>';
+            out += '<text x="' + (m.l - 6) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end" fill="#94a3b8" font-size="10">' + tk + '</text>';
+        });
+
+        var xStep = Math.max(1, Math.floor((n - 1) / (w < 500 ? 3 : 5)));
+        rowsForDate.forEach(function (rw, idx) {
+            if (idx === 0 || idx === n - 1 || (idx % xStep === 0 && n - 1 - idx >= xStep / 2)) {
+                var tPart = String(rw.ts || fmtTimestamp(rw.t)).slice(11, 16);
+                var anc = idx === 0 ? 'start' : (idx === n - 1 ? 'end' : 'middle');
+                out += '<text x="' + X(idx).toFixed(1) + '" y="' + (h - 6) + '" text-anchor="' + anc + '" fill="#94a3b8" font-size="10">' + escHtml(tPart) + '</text>';
+            }
+        });
+
+        var series = [
+            { key: 'tanah', color: '#22c55e', get: function (r) { return Number(r.tanah || 0); } },
+            { key: 'udara', color: '#38bdf8', get: function (r) { return Number(r.udara || 0); } },
+            { key: 'suhu', color: '#f97316', get: function (r) { return Number(tc(r.suhu || 0)); } }
+        ];
+        series.forEach(function (sr) {
+            if (n >= 2) {
+                var dPath = 'M' + rowsForDate.map(function (r, idx) { return X(idx).toFixed(1) + ' ' + Y(sr.get(r)).toFixed(1); }).join('L');
+                out += '<path d="' + dPath + '" fill="none" stroke="' + sr.color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
+            }
+            rowsForDate.forEach(function (r, idx) {
+                if (n <= 40 || idx === n - 1 || idx % Math.ceil(n / 25) === 0) {
+                    out += '<circle cx="' + X(idx).toFixed(1) + '" cy="' + Y(sr.get(r)).toFixed(1) + '" r="' + (n === 1 ? 4.5 : 2.8) + '" fill="' + sr.color + '"/>';
+                }
+            });
+        });
+
+        out += '<line class="chc-guide" y1="' + m.t + '" y2="' + (m.t + ih) + '" stroke="rgba(255,255,255,0.3)" stroke-dasharray="3,3" visibility="hidden"/>';
+        out += '<rect class="chc-hit" x="' + m.l + '" y="' + m.t + '" width="' + iw + '" height="' + ih + '" fill="none" pointer-events="all"/>';
+        host.innerHTML = '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" style="display:block;font-family:var(--f-mono)">' + out + '</svg>';
+
+        var setChartReadout = function (row) {
+            if (!ro || !row) return;
+            var ts = row.ts || fmtTimestamp(row.t);
+            ro.innerHTML = '<span><b>' + escHtml(ts) + ' WIB</b></span> · ' +
+                '<span style="color:#4ade80">Tanah: <b>' + num(row.tanah, 1).replace(/\.0$/, '') + '%</b></span> · ' +
+                '<span style="color:#fb923c">Suhu: <b>' + num(tc(row.suhu), 1) + ' ' + tu() + '</b></span> · ' +
+                '<span style="color:#38bdf8">Udara: <b>' + num(row.udara, 1).replace(/\.0$/, '') + '%</b></span>';
+        };
+        setChartReadout(rowsForDate[rowsForDate.length - 1]);
+
+        var svg = host.querySelector('svg');
+        var guide = svg && svg.querySelector('.chc-guide');
+        var hit = svg && svg.querySelector('.chc-hit');
+        if (hit && guide) {
+            var onMove = function (ev) {
+                var rect = svg.getBoundingClientRect();
+                var px = ev.clientX - rect.left;
+                var best = 0, bestD = Infinity;
+                for (var idx = 0; idx < n; idx++) {
+                    var dd = Math.abs(X(idx) - px);
+                    if (dd < bestD) { bestD = dd; best = idx; }
+                }
+                guide.setAttribute('x1', X(best).toFixed(1));
+                guide.setAttribute('x2', X(best).toFixed(1));
+                guide.setAttribute('visibility', 'visible');
+                setChartReadout(rowsForDate[best]);
+            };
+            var onLeave = function () {
+                guide.setAttribute('visibility', 'hidden');
+                setChartReadout(rowsForDate[rowsForDate.length - 1]);
+            };
+            hit.addEventListener('pointermove', onMove);
+            hit.addEventListener('pointerdown', onMove);
+            hit.addEventListener('pointerleave', onLeave);
+        }
+    }
 
     function renderPermanentCloudTable() {
         var capBadge = $('#cloudCapBadge');
@@ -1737,25 +1920,37 @@
         var tbody = $('#cloudCapturedBody');
         if (!tbody) return;
 
-        var total = capturedRows.length;
-        if (!total) {
-            lastRenderedCloudSig = 'empty';
-            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--muted);font-size:12.5px">' +
-                'Belum ada data asli yang dikumpulkan ke Firebase Cloud. Sistem mengambil otomatis setiap 10 menit atau klik <b>"Ambil Sekarang"</b>.</td></tr>';
-            return;
-        }
+        // Kelompokkan seluruh data berdasarkan tanggal (strictly 2 s.d. 26 Desember 2026)
+        var groupedByDate = {};
+        getDecDateRangeList().forEach(function (dk) { groupedByDate[dk] = []; });
+        capturedRows.forEach(function (row) {
+            var dk = rowDateKeyWib(row);
+            if (isWithinCloudDecRange(dk)) {
+                groupedByDate[dk].push(row);
+            }
+        });
+        Object.keys(groupedByDate).forEach(function (dk) {
+            groupedByDate[dk].sort(function (a, b) { return (Number(a.t) || 0) - (Number(b.t) || 0); });
+        });
 
-        var topId = capturedRows[0] ? String(capturedRows[0].id || capturedRows[0].ts || '') : '';
-        var sig = total + '|' + topId + '|' + S.unit + '|' + S.dry + '|' + S.wet + '|' + S.plantDate + '|' + (S.harvestDay || 42);
+        var activeDate = ensureSelectedCloudDate(groupedByDate);
+        var ordered = groupedByDate[activeDate] || [];
+        var topId = ordered.length ? String(ordered[ordered.length - 1].id || ordered[ordered.length - 1].ts || '') : '';
+        var sig = capturedRows.length + '|' + activeDate + '|' + ordered.length + '|' + topId + '|' + S.unit + '|' + S.dry + '|' + S.wet + '|' + S.plantDate + '|' + (S.harvestDay || 42);
         if (sig === lastRenderedCloudSig && tbody.children.length > 0 && !pendingCloudScrollBottom) {
             return;
         }
         lastRenderedCloudSig = sig;
 
-        // Tampilkan penuh secara berurutan dari 1 (terawal) di atas hingga N (terbaru) di bawah tanpa pagination
-        var ordered = capturedRows.slice().sort(function (a, b) {
-            return (Number(a.t) || 0) - (Number(b.t) || 0);
-        });
+        renderCloudDateTabs(groupedByDate, activeDate);
+        renderCloudHistoryChart(ordered, activeDate);
+        if (capBadge) capBadge.textContent = ordered.length + ' / ' + capturedRows.length + ' Data';
+
+        if (!ordered.length) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--muted);font-size:12.5px">' +
+                'Belum ada data tersimpan pada tanggal <b>' + escHtml(fmtDecShort(activeDate)) + ' 2026</b>. Pilih tanggal lain (2&ndash;26 Des) atau klik <b>"Ambil Sekarang"</b>.</td></tr>';
+            return;
+        }
 
         var html = '';
         ordered.forEach(function (row, i) {
@@ -2684,6 +2879,18 @@
                 var btn = e.target.closest('[data-del-cap]');
                 if (!btn) return;
                 deleteCaptured(btn.getAttribute('data-del-cap'));
+            });
+        }
+        if ($('#cloudDateTabs')) {
+            $('#cloudDateTabs').addEventListener('click', function (e) {
+                var tab = e.target.closest('[data-cloud-date]');
+                if (!tab) return;
+                var dk = tab.getAttribute('data-cloud-date');
+                if (!isWithinCloudDecRange(dk)) return;
+                selectedCloudDate = dk;
+                try { localStorage.setItem(CLOUD_DATE_KEY, dk); } catch (err) { }
+                lastRenderedCloudSig = '';
+                renderPermanentCloudTable();
             });
         }
 
