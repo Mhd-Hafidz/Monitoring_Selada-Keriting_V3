@@ -85,6 +85,7 @@ def health():
     return ok({"status": "ok", "local": not CAM.is_vercel(), "serverless": bool(CAM.is_vercel() or C.IS_SERVERLESS),
                "time": datetime.now(timezone.utc).isoformat(), "numpy": numpy.__version__,
                "default_firebase": C.DEFAULT_FIREBASE_URL,
+               "auto_sync_enabled": _is_auto_sync_enabled(),
                "config": {"window_hours": C.WINDOW_HOURS, "horizon_hours": C.HORIZON_HOURS, "auto_capture_interval_sec": C.AUTO_CAPTURE_INTERVAL_SEC}})
 
 
@@ -185,6 +186,7 @@ def cache_reset():
 
 # ---------- Data Pengambilan Permanen Cloud (maks 2000 data, target 1664) ----------
 CAPTURED_FILE = os.path.join(C.CACHE_DIR, "captured_permanen.json")
+SYNC_STATE_FILE = os.path.join(C.CACHE_DIR, "sync_state.json")
 MAX_CAPTURED_ROWS = C.MAX_CAPTURED_ROWS
 DEFAULT_PLANT_DATE = "2026-11-21"  # 11 HST Bibit per 2026-12-02, 12 HST Bibit per 2026-12-03
 DEFAULT_HARVEST_DAY = 42
@@ -195,6 +197,7 @@ _scheduler_lock = threading.Lock()
 _scheduler_stop = threading.Event()
 _scheduler_started = False
 _sync_state = {
+    "enabled": bool(C.AUTO_CAPTURE_ENABLED),
     "last_sync_ms": 0,
     "last_sync_wib": None,
     "next_sync_ms": 0,
@@ -204,6 +207,60 @@ _sync_state = {
     "cloud_saved": None,
     "local_saved": None,
 }
+
+
+def _sync_state_path():
+    # Jika C.CACHE_DIR diubah saat pengujian/runtime, ikuti direktori cache aktif
+    if os.path.dirname(SYNC_STATE_FILE) != C.CACHE_DIR:
+        return os.path.join(C.CACHE_DIR, "sync_state.json")
+    return SYNC_STATE_FILE
+
+
+def _read_persisted_sync_state():
+    try:
+        with open(_sync_state_path(), encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and "enabled" in data:
+            return data
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _is_auto_sync_enabled():
+    persisted = _read_persisted_sync_state()
+    if persisted is not None:
+        val = bool(persisted.get("enabled"))
+        _sync_state["enabled"] = val
+        return val
+    return bool(_sync_state.get("enabled", C.AUTO_CAPTURE_ENABLED))
+
+
+def _set_auto_sync_enabled(enabled):
+    flag = bool(enabled)
+    now_ms = int(time.time() * 1000)
+    _sync_state["enabled"] = flag
+    if flag:
+        _sync_state["last_status"] = "ok"
+        _sync_state["last_error"] = None
+        if int(_sync_state.get("next_sync_ms") or 0) <= now_ms:
+            last_ms = int(_sync_state.get("last_sync_ms") or 0)
+            interval_ms = C.AUTO_CAPTURE_INTERVAL_SEC * 1000
+            _sync_state["next_sync_ms"] = (last_ms + interval_ms) if (last_ms > 0 and last_ms + interval_ms > now_ms) else (now_ms + interval_ms)
+    else:
+        _sync_state["last_status"] = "paused"
+        _sync_state["last_error"] = None
+
+    payload = {
+        "enabled": flag,
+        "updatedAt": now_ms,
+        "updatedAtWib": datetime.fromtimestamp(now_ms / 1000.0, tz=WIB).strftime("%Y-%m-%d %H:%M:%S WIB"),
+    }
+    try:
+        BK._atomic_write_json(_sync_state_path(), payload)
+    except Exception:  # noqa: BLE001
+        pass
+    return flag
 
 
 def _parse_ts_ms(val, fallback_ms=None):
@@ -303,7 +360,8 @@ def _normalize_captured_row(row, plant_date_str=DEFAULT_PLANT_DATE):
 def _dedup_and_sort(rows):
     by_key = {}
     for r in rows:
-        if not isinstance(r, dict):
+        is_bad, _ = C.is_dummy_or_invalid_sensor(r)
+        if is_bad:
             continue
         k = str(r.get("ts") or r.get("id") or r.get("t") or "")
         if not k:
@@ -327,9 +385,9 @@ def _read_captured(firebase_url=None, allow_cloud_hydrate=False):
     plant_date = ((bk or {}).get("settings") or {}).get("plantDate") or DEFAULT_PLANT_DATE
     data = BK.load_captured_local(CAPTURED_FILE)
     if isinstance(data, list) and data:
-        return [_normalize_captured_row(r, plant_date) for r in data]
+        return [_normalize_captured_row(r, plant_date) for r in BK.filter_valid_captured_rows(data)]
     if bk and isinstance(bk.get("capturedRows"), list) and bk["capturedRows"]:
-        rows = [_normalize_captured_row(r, plant_date) for r in bk["capturedRows"][:MAX_CAPTURED_ROWS]]
+        rows = [_normalize_captured_row(r, plant_date) for r in BK.filter_valid_captured_rows(bk["capturedRows"])[:MAX_CAPTURED_ROWS]]
         try:
             _write_captured(rows)
         except Exception:  # noqa: BLE001
@@ -339,7 +397,7 @@ def _read_captured(firebase_url=None, allow_cloud_hydrate=False):
         fb_url = (firebase_url or ((bk or {}).get("settings") or {}).get("firebase") or C.DEFAULT_FIREBASE_URL).strip()
         cloud_raw = DS.fetch_permanent_records(fb_url, limit=MAX_CAPTURED_ROWS, timeout=12)
         if cloud_raw:
-            rows = _dedup_and_sort([_normalize_captured_row(r, plant_date) for r in cloud_raw if isinstance(r, dict)])
+            rows = _dedup_and_sort([_normalize_captured_row(r, plant_date) for r in BK.filter_valid_captured_rows(cloud_raw)])
             try:
                 _write_captured(rows)
                 BK.sync_captured(rows, reason="cloud_hydrate")
@@ -369,6 +427,7 @@ def _cnn_label_from_backup(bk, explicit_label=None):
 def _build_sync_status(rows=None):
     now_ms = int(time.time() * 1000)
     interval_ms = C.AUTO_CAPTURE_INTERVAL_SEC * 1000
+    enabled = _is_auto_sync_enabled()
     last_ms = int(_sync_state.get("last_sync_ms") or 0)
     last_wib = _sync_state.get("last_sync_wib")
     if rows and isinstance(rows, list):
@@ -386,21 +445,22 @@ def _build_sync_status(rows=None):
             next_ms = last_ms + interval_ms
         else:
             next_ms = now_ms
-    rem_sec = max(0, math.ceil((next_ms - now_ms) / 1000.0)) if next_ms > now_ms else 0
+    rem_sec = (max(0, math.ceil((next_ms - now_ms) / 1000.0)) if next_ms > now_ms else 0) if enabled else 0
     return {
+        "enabled": enabled,
         "interval_sec": C.AUTO_CAPTURE_INTERVAL_SEC,
         "interval_ms": interval_ms,
         "last_sync_ms": last_ms,
         "last_sync_wib": last_wib,
-        "next_sync_ms": next_ms,
+        "next_sync_ms": next_ms if enabled else 0,
         "remaining_sec": rem_sec,
-        "last_status": _sync_state.get("last_status") or "standby",
+        "last_status": ("paused" if not enabled else (_sync_state.get("last_status") or "standby")),
         "last_error": _sync_state.get("last_error"),
         "last_trigger": _sync_state.get("last_trigger"),
         "cloud_saved": _sync_state.get("cloud_saved"),
         "local_saved": _sync_state.get("local_saved"),
         "serverless": bool(CAM.is_vercel() or C.IS_SERVERLESS),
-        "scheduler_running": bool(_scheduler_started),
+        "scheduler_running": bool(_scheduler_started and enabled),
     }
 
 
@@ -454,6 +514,20 @@ def perform_permanent_capture(
         now_ms = int(time.time() * 1000)
         interval_ms = C.AUTO_CAPTURE_INTERVAL_SEC * 1000
         min_gap_ms = C.AUTO_CAPTURE_MIN_GAP_SEC * 1000
+        sync_enabled = _is_auto_sync_enabled()
+
+        # Tolak eksekusi otomatis jika toggle Auto-Sync sedang OFF
+        if not force and trigger == "auto_10m" and not sync_enabled:
+            return {
+                "ok": True,
+                "skipped": True,
+                "reason": "auto_sync_off",
+                "row": existing_rows[0] if existing_rows else None,
+                "rows": existing_rows,
+                "count": len(existing_rows),
+                "max": MAX_CAPTURED_ROWS,
+                "sync": _build_sync_status(existing_rows),
+            }
 
         # Hindari duplikasi jika siklus 10 menit yang sama sudah terekam oleh tab lain atau scheduler lokal
         if not force and trigger == "auto_10m" and existing_rows:
@@ -478,10 +552,19 @@ def perform_permanent_capture(
         if len(existing_rows) >= MAX_CAPTURED_ROWS:
             raise MLError("capacity_full", f"Kapasitas data permanen penuh ({MAX_CAPTURED_ROWS} data).", status=422)
 
-        # Tarik data asli terkini langsung dari Firebase (dengan retry ringan)
-        r = DS.latest_reading_live(fb_url, timeout=12, retries=2)
+        # Tarik data asli terkini langsung dari Firebase (dengan retry ringan & penolakan data dummy)
+        r = DS.latest_reading_live(
+            fb_url,
+            timeout=12,
+            retries=2,
+            allow_when_sync_off=(force or trigger != "auto_10m"),
+            sync_enabled=sync_enabled,
+        )
         if not r:
             raise MLError("no_data", "Belum ada data sensor asli di Firebase.", status=404)
+        is_bad_r, bad_r_reason = C.is_dummy_or_invalid_sensor(r)
+        if is_bad_r:
+            raise MLError("invalid_sensor_data", f"Data sensor ditolak karena terindikasi dummy/tidak valid ({bad_r_reason}).", status=422)
 
         now_ms = int(time.time() * 1000)
         ts_str = datetime.fromtimestamp(now_ms / 1000.0, tz=WIB).strftime("%Y-%m-%d %H:%M:%S")
@@ -551,6 +634,9 @@ def perform_permanent_capture(
             "mode": mode_str,
         }
         rec = _normalize_captured_row(raw_rec, p_date)
+        is_bad_rec, bad_rec_reason = C.is_dummy_or_invalid_sensor(rec)
+        if is_bad_rec:
+            raise MLError("invalid_sensor_data", f"Baris hasil sinkronisasi ditolak ({bad_rec_reason}).", status=422)
 
         # 1) Simpan permanen ke Firebase Cloud (/kelompok6_permanen/<rec_id>.json)
         cloud_ok, cloud_err = DS.put_permanent_record(fb_url, rec["id"], rec, timeout=12, retries=2)
@@ -560,7 +646,7 @@ def perform_permanent_capture(
             latest_disk = _read_captured(fb_url, allow_cloud_hydrate=False)
             merged_rows = _dedup_and_sort([rec] + latest_disk)
             _write_captured(merged_rows)
-        BK.sync_captured(merged_rows, reason="auto_10m" if is_auto else "manual")
+        BK.sync_captured(merged_rows, reason="auto_10m" if is_auto else "manual", sync_enabled=(True if force else sync_enabled))
 
         _sync_state["last_sync_ms"] = now_ms
         _sync_state["last_sync_wib"] = f"{ts_str} WIB"
@@ -607,6 +693,9 @@ def _auto_capture_loop():
     interval_ms = C.AUTO_CAPTURE_INTERVAL_SEC * 1000
     while not _scheduler_stop.is_set():
         try:
+            if not _is_auto_sync_enabled():
+                _scheduler_stop.wait(1.0)
+                continue
             now_ms = int(time.time() * 1000)
             with _cap_lock:
                 rows = _read_captured(allow_cloud_hydrate=False)
@@ -643,6 +732,34 @@ def start_auto_capture_scheduler():
         th = threading.Thread(target=_auto_capture_loop, name="selada-autocap-10m", daemon=True)
         th.start()
         return True
+
+
+@app.get("/api/sync-status")
+def get_sync_status():
+    with _cap_lock:
+        rows = _read_captured(allow_cloud_hydrate=False)
+    st = _build_sync_status(rows)
+    persisted = _read_persisted_sync_state() is not None
+    return ok({"ok": True, "enabled": st["enabled"], "persisted": persisted, "sync": st, "count": len(rows), "max": MAX_CAPTURED_ROWS})
+
+
+@app.post("/api/sync-status")
+def set_sync_status():
+    b = body()
+    raw_val = b.get("enabled") if "enabled" in b else b.get("auto_sync")
+    if raw_val is None:
+        raise MLError("bad_request", "Sertakan field boolean 'enabled' (true/false).", status=400)
+    if isinstance(raw_val, str):
+        flag = raw_val.strip().lower() not in ("0", "false", "no", "off")
+    else:
+        flag = bool(raw_val)
+    _set_auto_sync_enabled(flag)
+    if flag and not CAM.is_vercel() and not C.IS_SERVERLESS:
+        start_auto_capture_scheduler()
+    with _cap_lock:
+        rows = _read_captured(allow_cloud_hydrate=False)
+    st = _build_sync_status(rows)
+    return ok({"ok": True, "enabled": st["enabled"], "persisted": True, "sync": st, "count": len(rows), "max": MAX_CAPTURED_ROWS})
 
 
 @app.get("/api/captured")
@@ -693,18 +810,25 @@ def add_captured():
     row = b.get("row") if isinstance(b.get("row"), dict) else b
     if not isinstance(row, dict) or ("tanah" not in row and "Kelembapan Tanah (%)" not in row):
         raise MLError("bad_request", "Data pengambilan sensor tidak valid.", status=400)
+    is_bad, bad_reason = C.is_dummy_or_invalid_sensor(row)
+    if is_bad:
+        raise MLError("invalid_sensor_data", f"Data dummy/tidak valid ditolak ({bad_reason}).", status=422)
+    is_auto_req = bool(b.get("auto")) or ("auto" in str(row.get("mode") or "").lower())
+    sync_enabled = _is_auto_sync_enabled()
+    if is_auto_req and not sync_enabled:
+        return ok({"ok": True, "skipped": True, "reason": "auto_sync_off", "sync": _build_sync_status()})
     bk = BK.load_latest_backup()
     plant_date = str(b.get("plantDate") or ((bk or {}).get("settings") or {}).get("plantDate") or DEFAULT_PLANT_DATE)
     rec = _normalize_captured_row(row, plant_date)
     with _cap_lock:
         rows = _dedup_and_sort([rec] + _read_captured())
         _write_captured(rows)
-    BK.sync_captured(rows, reason="captured")
+    BK.sync_captured(rows, reason="captured", sync_enabled=True)
     if int(rec.get("t") or 0) >= int(_sync_state.get("last_sync_ms") or 0):
         _sync_state["last_sync_ms"] = int(rec["t"])
         _sync_state["last_sync_wib"] = f"{rec['ts']} WIB"
         _sync_state["next_sync_ms"] = int(rec["t"]) + C.AUTO_CAPTURE_INTERVAL_SEC * 1000
-        _sync_state["last_status"] = "ok"
+        _sync_state["last_status"] = "ok" if sync_enabled else "paused"
         _sync_state["last_error"] = None
     return ok({"row": rec, "count": len(rows), "max": MAX_CAPTURED_ROWS, "sync": _build_sync_status(rows)})
 
@@ -785,12 +909,22 @@ def post_backup():
         raise MLError("bad_request", "Data backup kosong.", status=400)
     payload = b.get("backup") if isinstance(b.get("backup"), dict) else b
     reason = str(b.get("reason") or payload.get("reason") or "auto")
+    sync_enabled = _is_auto_sync_enabled()
+    if BK.is_auto_reason(reason) and not sync_enabled:
+        return ok({"ok": True, "skipped": True, "reason": "auto_sync_off"})
+    if payload.get("isDummy") or payload.get("is_dummy") or payload.get("dummy") or payload.get("mock"):
+        return ok({"ok": True, "skipped": True, "reason": "dummy_payload_rejected"})
     with _cap_lock:
         disk_rows = _read_captured()
+        payload = dict(payload)
+        clean_incoming = BK.filter_valid_captured_rows(payload.get("capturedRows"))
         if disk_rows:
-            payload = dict(payload)
-            payload["capturedRows"] = BK._merge_captured_lists(payload.get("capturedRows"), disk_rows)
-        meta = BK.save_backup(payload, reason=reason, preserve_captured=True)
+            payload["capturedRows"] = BK._merge_captured_lists(clean_incoming, disk_rows)
+        else:
+            payload["capturedRows"] = clean_incoming
+        meta = BK.save_backup(payload, reason=reason, preserve_captured=True, sync_enabled=sync_enabled)
+        if meta and meta.get("skipped"):
+            return ok({"ok": True, "skipped": True, "reason": meta.get("reason")})
         # Pastikan captured_permanen.json juga terisi jika sebelumnya hilang
         saved_bk = BK.load_latest_backup()
         if saved_bk and isinstance(saved_bk.get("capturedRows"), list) and saved_bk["capturedRows"]:
@@ -831,9 +965,17 @@ def export_backup_py():
     )
 
 
+def _is_auto_camera_req(b=None):
+    b = b or {}
+    raw = request.args.get("auto") or b.get("auto") or request.headers.get("X-Auto-Sync") or ""
+    return str(raw).strip().lower() in ("1", "true", "yes")
+
+
 @app.route("/api/camera/discover", methods=["GET", "POST"])
 def camera_discover():
     b = body() if request.method == "POST" else {}
+    if _is_auto_camera_req(b) and not _is_auto_sync_enabled():
+        return ok({"local": not CAM.is_vercel(), "skipped": True, "reason": "auto_sync_off", "cameras": [], "subnets": [], "scanned": 0})
     extra = []
     if isinstance(b.get("extra_ips"), list):
         extra.extend(b["extra_ips"])
@@ -848,6 +990,8 @@ def camera_discover():
 @app.route("/api/camera/probe", methods=["GET", "POST"])
 def camera_probe():
     b = body() if request.method == "POST" else {}
+    if _is_auto_camera_req(b) and not _is_auto_sync_enabled():
+        return ok({"reachable": False, "skipped": True, "reason": "auto_sync_off"})
     ip = request.args.get("ip") or b.get("ip") or ""
     if not str(ip).strip():
         raise MLError("bad_request", "IP kamera belum diisi.", status=400)
@@ -859,7 +1003,8 @@ def camera_snapshot():
     ip = request.args.get("ip") or ""
     if not str(ip).strip():
         raise MLError("bad_request", "IP kamera belum diisi.", status=400)
-    jpg = CAM.get_snapshot(ip, timeout=5.0)
+    auto = _is_auto_camera_req()
+    jpg = CAM.get_snapshot(ip, timeout=5.0, auto=auto, sync_enabled=_is_auto_sync_enabled(), allow_stale_cache=not auto)
     return Response(jpg, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
@@ -868,7 +1013,8 @@ def camera_stream():
     ip = request.args.get("ip") or ""
     if not str(ip).strip():
         raise MLError("bad_request", "IP kamera belum diisi.", status=400)
-    ctype, gen = CAM.open_stream_generator(ip)
+    auto = _is_auto_camera_req()
+    ctype, gen = CAM.open_stream_generator(ip, auto=auto, sync_enabled=_is_auto_sync_enabled())
     return Response(gen(), mimetype=ctype, headers={"Cache-Control": "no-store, no-cache", "X-Accel-Buffering": "no"})
 
 
