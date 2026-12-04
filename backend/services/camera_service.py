@@ -74,11 +74,16 @@ def _tcp_open(ip_or_host, port, timeout=0.38):
         return False
 
 
+def _is_valid_jpeg_bytes(data):
+    """Pastikan payload benar-benar frame JPEG valid (bukan data kosong/dummy)."""
+    return isinstance(data, (bytes, bytearray)) and len(data) >= 20 and data[:2] == b"\xff\xd8" and b"\xff\xd9" in data[-8:]
+
+
 def _is_jpeg_response(resp):
+    if not _is_valid_jpeg_bytes(getattr(resp, "content", b"")):
+        return False
     ctype = (resp.headers.get("Content-Type") or "").lower()
-    if "image/" in ctype:
-        return True
-    return len(resp.content) >= 2 and resp.content[:2] == b"\xff\xd8"
+    return ("image/" in ctype) or (resp.content[:2] == b"\xff\xd8")
 
 
 def _read_chunk(resp, size=8192):
@@ -331,8 +336,10 @@ def _format_mjpeg_part(jpg):
     )
 
 
-def open_stream_generator(raw_host):
+def open_stream_generator(raw_host, auto=False, sync_enabled=True):
     """Buka atau bagikan stream MJPEG secara instan tanpa probe pendahuluan."""
+    if auto and not sync_enabled:
+        raise MLError("auto_sync_off", "Auto-Sync sedang nonaktif (OFF); stream otomatis dilewati.", status=409)
     host = normalize_host(raw_host)
     if not host:
         raise MLError("bad_request", "IP kamera tidak valid.", status=400)
@@ -406,12 +413,15 @@ def disconnect_camera(raw_host, immediate=True):
     return True
 
 
-def get_snapshot(raw_host, timeout=4.0):
+def get_snapshot(raw_host, timeout=4.0, auto=False, sync_enabled=True, allow_stale_cache=True):
     """Ambil 1 frame JPEG dari ESP32-CAM.
 
     Jika stream aktif sudah memiliki frame terbaru, pakai frame tersebut langsung (0ms)
     sehingga tidak bertabrakan dengan loop stream di ESP32-CAM.
+    Jika dipanggil dalam mode otomatis (auto=True) saat Auto-Sync OFF, proses ditolak.
     """
+    if auto and not sync_enabled:
+        raise MLError("auto_sync_off", "Auto-Sync sedang nonaktif (OFF); pengambilan snapshot otomatis dilewati.", status=409)
     host = normalize_host(raw_host)
     if not host:
         raise MLError("bad_request", "IP kamera tidak valid.", status=400)
@@ -419,7 +429,7 @@ def get_snapshot(raw_host, timeout=4.0):
     with _lock:
         relay = _relays.get(host)
         cached = _frame_cache.get(host)
-        if relay is not None and relay.alive and cached and (time.time() - cached["ts"]) < 3.0:
+        if relay is not None and relay.alive and cached and (time.time() - cached["ts"]) < 3.0 and _is_valid_jpeg_bytes(cached["data"]):
             return cached["data"]
 
     hostname, explicit_port = split_host_port(host)
@@ -440,10 +450,11 @@ def get_snapshot(raw_host, timeout=4.0):
         except Exception as e:  # noqa: BLE001
             last_err = e
 
-    with _lock:
-        cached = _frame_cache.get(host)
-        if cached and (time.time() - cached["ts"]) < 10.0:
-            return cached["data"]
+    if allow_stale_cache and not auto:
+        with _lock:
+            cached = _frame_cache.get(host)
+            if cached and (time.time() - cached["ts"]) < 10.0 and _is_valid_jpeg_bytes(cached["data"]):
+                return cached["data"]
 
     raise MLError("camera_unreachable", f"Gagal mengambil snapshot dari ESP32-CAM ({host}): {last_err or 'tidak merespons'}", status=502)
 
