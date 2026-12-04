@@ -4405,3 +4405,160 @@ label.btn { display: inline-block; cursor: pointer; }
 .cloud-row-fresh {
     animation: cloudRowFlash 2.6s ease-out;
 }
+
+/* =========================================================
+   AUTO-SYNC (10 MENIT) TOGGLE SWITCH (HEADER & PANEL)
+   ========================================================= */
+.autosync-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(34, 197, 94, 0.45);
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.16) 0%, rgba(6, 78, 59, 0.28) 100%);
+    color: var(--fg);
+    cursor: pointer;
+    transition: background .2s ease, border-color .2s ease, transform .15s ease, box-shadow .2s ease;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+.autosync-toggle-btn:hover {
+    transform: translateY(-1px);
+}
+.autosync-toggle-btn:disabled,
+.autosync-mini-toggle:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+.autosync-toggle-btn.is-off {
+    border-color: rgba(239, 68, 68, 0.45);
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(71, 85, 105, 0.22) 100%);
+}
+
+.ast-track {
+    position: relative;
+    width: 38px;
+    height: 21px;
+    border-radius: 999px;
+    background: #10b981;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+    flex-shrink: 0;
+    transition: background .2s ease;
+}
+.ast-thumb {
+    position: absolute;
+    top: 2.5px;
+    left: 19.5px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    transition: left .2s ease;
+}
+.is-off .ast-track {
+    background: #64748b;
+}
+.is-off .ast-thumb {
+    left: 2.5px;
+}
+
+.ast-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    line-height: 1.15;
+    text-align: left;
+}
+.ast-label {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+}
+.ast-badge {
+    font-family: var(--f-mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: #4ade80;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+}
+.is-off .ast-badge {
+    color: #f87171;
+}
+
+.autosync-mini-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(34, 197, 94, 0.42);
+    background: rgba(16, 185, 129, 0.14);
+    color: #4ade80;
+    font-family: var(--f-mono);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .2s ease, border-color .2s ease, color .2s ease;
+}
+.autosync-mini-toggle .ast-track {
+    width: 30px;
+    height: 17px;
+}
+.autosync-mini-toggle .ast-thumb {
+    top: 2px;
+    left: 15px;
+    width: 13px;
+    height: 13px;
+}
+.autosync-mini-toggle.is-off {
+    border-color: rgba(239, 68, 68, 0.45);
+    background: rgba(239, 68, 68, 0.13);
+    color: #f87171;
+}
+.autosync-mini-toggle.is-off .ast-thumb {
+    left: 2px;
+}
+
+.cas-status-pill[data-state="paused"] {
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.42);
+    color: #f87171;
+}
+.cas-status-pill[data-state="paused"] .cas-dot {
+    background: #ef4444;
+    box-shadow: none;
+    animation: none;
+}
+
+:root[data-theme="light"] .autosync-toggle-btn {
+    background: rgba(16, 185, 129, 0.14);
+}
+:root[data-theme="light"] .autosync-toggle-btn.is-off {
+    background: rgba(239, 68, 68, 0.10);
+}
+:root[data-theme="light"] .ast-badge,
+:root[data-theme="light"] .autosync-mini-toggle {
+    color: #047857;
+}
+:root[data-theme="light"] .is-off .ast-badge,
+:root[data-theme="light"] .autosync-mini-toggle.is-off,
+:root[data-theme="light"] .cas-status-pill[data-state="paused"] {
+    color: #b91c1c;
+}
+
+@media (max-width: 640px) {
+    .autosync-toggle-btn {
+        padding: 5px 10px;
+        gap: 8px;
+    }
+    .cloud-autosync-bar .cas-right {
+        width: 100%;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+    }
+}
