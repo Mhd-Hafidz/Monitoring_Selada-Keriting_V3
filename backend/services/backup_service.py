@@ -55,10 +55,25 @@ def load_captured_local(custom_path=None):
         return None
 
 
+def is_auto_reason(reason):
+    r = str(reason or "").strip().lower()
+    return r in ("auto", "sensor", "auto_10m", "hidden", "pagehide")
+
+
+def filter_valid_captured_rows(rows):
+    """Saring daftar baris agar hanya data sensor asli valid (tolak data dummy/mock/standby nol)."""
+    out = []
+    for row in (rows or []):
+        is_bad, _ = C.is_dummy_or_invalid_sensor(row)
+        if not is_bad:
+            out.append(row)
+    return out
+
+
 def save_captured_local(rows, custom_path=None, max_rows=MAX_CAPTURED_ROWS):
     """Tulis daftar baris permanen secara atomik ke captured_permanen.json."""
     path = captured_file_path(custom_path)
-    clean_rows = list(rows or [])[:max_rows]
+    clean_rows = filter_valid_captured_rows(rows)[:max_rows]
     with _lock:
         _atomic_write_json(path, clean_rows)
     return path
@@ -71,7 +86,8 @@ def _merge_captured_lists(*lists):
         if not isinstance(lst, list):
             continue
         for row in lst:
-            if not isinstance(row, dict):
+            is_bad, _ = C.is_dummy_or_invalid_sensor(row)
+            if is_bad:
                 continue
             key = str(row.get("fbKey") or row.get("id") or row.get("ts") or "")
             ts_key = str(row.get("ts") or "")
@@ -117,11 +133,15 @@ def _prune_rolling():
             pass
 
 
-def save_backup(payload, reason="auto", force_rolling=False, preserve_captured=True):
-    """Simpan backup penuh secara atomik, menjaga data lama tetap tergabung."""
+def save_backup(payload, reason="auto", force_rolling=False, preserve_captured=True, sync_enabled=True):
+    """Simpan backup penuh secara atomik, menjaga data lama tetap tergabung serta menolak data dummy."""
     global _last_rolling_ts
     if not isinstance(payload, dict):
         return None
+    if payload.get("isDummy") or payload.get("is_dummy") or payload.get("dummy") or payload.get("mock"):
+        return {"skipped": True, "reason": "dummy_payload_rejected"}
+    if not sync_enabled and is_auto_reason(reason):
+        return {"skipped": True, "reason": "auto_sync_off"}
 
     now = time.time()
     now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -139,12 +159,20 @@ def save_backup(payload, reason="auto", force_rolling=False, preserve_captured=T
             if v is not None:
                 merged_payload[k] = v
 
+        if isinstance(merged_payload.get("histTail"), list):
+            merged_payload["histTail"] = [
+                h for h in merged_payload["histTail"]
+                if not C.is_dummy_or_invalid_sensor(h)[0]
+            ]
+
         if preserve_captured:
             merged_cap = _merge_captured_lists(
                 payload.get("capturedRows"),
                 prev.get("capturedRows"),
             )
             merged_payload["capturedRows"] = merged_cap
+        else:
+            merged_payload["capturedRows"] = filter_valid_captured_rows(payload.get("capturedRows"))
 
         # Jaga agar data CNN & timeline LSTM lama tidak terhapus oleh payload kosong
         if not payload.get("lastCnn") and prev.get("lastCnn"):
@@ -161,7 +189,7 @@ def save_backup(payload, reason="auto", force_rolling=False, preserve_captured=T
 
         _atomic_write_json(BACKUP_LATEST, merged_payload)
 
-        should_roll = force_rolling or reason in ("captured", "cnn", "lstm", "manual") or (now - _last_rolling_ts) >= 15.0
+        should_roll = force_rolling or reason in ("captured", "auto_10m", "manual", "cnn", "lstm") or (now - _last_rolling_ts) >= 15.0
         if should_roll:
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             roll_path = os.path.join(BACKUP_DIR, f"backup_{stamp}.json")
@@ -178,21 +206,24 @@ def save_backup(payload, reason="auto", force_rolling=False, preserve_captured=T
         }
 
 
-def sync_captured(rows, reason="captured"):
+def sync_captured(rows, reason="captured", sync_enabled=True):
     """Sinkronkan perubahan tabel permanen ke backup."""
     return save_backup(
-        {"capturedRows": list(rows or [])},
+        {"capturedRows": filter_valid_captured_rows(rows)},
         reason=reason,
         force_rolling=(reason in ("captured", "auto_10m", "manual", "clear")),
         preserve_captured=(reason != "delete" and reason != "clear"),
+        sync_enabled=sync_enabled,
     )
 
 
-def persist_captured_permanen(rows, custom_path=None, reason="captured"):
+def persist_captured_permanen(rows, custom_path=None, reason="captured", sync_enabled=True):
     """Simpan atomik ke backend/cache/captured_permanen.json sekaligus sinkronkan ke backup."""
-    clean_rows = list(rows or [])[:MAX_CAPTURED_ROWS]
+    if not sync_enabled and is_auto_reason(reason):
+        return {"skipped": True, "reason": "auto_sync_off"}
+    clean_rows = filter_valid_captured_rows(rows)[:MAX_CAPTURED_ROWS]
     save_captured_local(clean_rows, custom_path=custom_path, max_rows=MAX_CAPTURED_ROWS)
-    return sync_captured(clean_rows, reason=reason)
+    return sync_captured(clean_rows, reason=reason, sync_enabled=sync_enabled)
 
 
 def list_rolling_backups():
