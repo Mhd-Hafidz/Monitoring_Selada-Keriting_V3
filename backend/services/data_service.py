@@ -58,6 +58,9 @@ def parse_firebase(payload, fallback_now=False):
     for key, o in items:
         if not isinstance(o, dict):
             continue
+        is_bad, _ = C.is_dummy_or_invalid_sensor(o)
+        if is_bad:
+            continue
         t = PP.push_time(key) or (now if (fallback_now or not key) else 0)
         suhu, udara, tanah = _num(o.get("suhu")), _num(o.get("kelembapan_udara")), _num(o.get("kelembapan_tanah"))
         if t and all(math.isfinite(v) for v in (suhu, udara, tanah)):
@@ -134,8 +137,10 @@ def fetch_rows(base, start_ms=None, end_ms=None, limit_last=None, limit_first=No
     return [r for r in rows if (start_ms is None or r["t"] >= start_ms) and (end_ms is None or r["t"] <= end_ms)]
 
 
-def latest_reading_live(base, timeout=12, retries=2):
+def latest_reading_live(base, timeout=12, retries=2, allow_when_sync_off=True, sync_enabled=True):
     """Tarik pembacaan sensor asli terkini langsung dari Firebase dengan fallback tanpa-indeks & retry ringan."""
+    if not allow_when_sync_off and not sync_enabled:
+        raise MLError("auto_sync_off", "Auto-Sync sedang nonaktif (OFF).", status=409)
     if not base:
         raise MLError("firebase_unreachable", "Alamat Firebase belum diatur di Pengaturan.", status=502)
 
@@ -183,6 +188,9 @@ def latest_reading_live(base, timeout=12, retries=2):
         return None
     rows.sort(key=lambda r: r["t"])
     r = rows[-1]
+    is_bad, bad_reason = C.is_dummy_or_invalid_sensor(r)
+    if is_bad:
+        raise MLError("invalid_sensor_data", f"Data sensor ditolak karena terindikasi tidak valid/dummy ({bad_reason}).", status=422)
     out = {
         "t": int(r["t"]),
         "suhu": float(r["suhu"]),
