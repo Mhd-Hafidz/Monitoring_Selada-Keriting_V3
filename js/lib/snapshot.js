@@ -116,12 +116,13 @@
         var cap = core.captured ? core.captured() : [];
 
         // KPI boxes
+        var autoOn = (core.isAutoSyncEnabled ? core.isAutoSyncEnabled() : true);
         var cards = [
             { label: 'KELEMBAPAN TANAH', val: r ? (core.num(r.tanah, 0) + ' %') : '0 %', sub: r ? core.ZN[core.zone(r.tanah)].name : 'STANDBY', color: '#22c55e' },
             { label: 'SUHU UDARA', val: r ? (core.num(core.tc(r.suhu), 1) + ' ' + core.tu()) : ('0.0 ' + core.tu()), sub: 'Sensor DHT22', color: '#f97316' },
             { label: 'KELEMBAPAN UDARA', val: r ? (core.num(r.udara, 0) + ' %') : '0 %', sub: 'Relative Humidity', color: '#38bdf8' },
             { label: 'STATUS POMPA', val: ps.known ? ps.text : 'STANDBY', sub: 'Batas ' + s.dry + '%–' + s.wet + '%', color: ps.on ? '#eab308' : '#22c55e' },
-            { label: 'DATA PERMANEN CLOUD', val: cap.length + ' Data', sub: 'Auto-Sync 10m · Firebase', color: '#a855f7' }
+            { label: 'DATA PERMANEN CLOUD', val: cap.length + ' Data', sub: autoOn ? 'Auto-Sync ON (10m)' : 'Auto-Sync OFF', color: autoOn ? '#a855f7' : '#f87171' }
         ];
         var cw = (W - 72 - 4 * 14) / 5;
         cards.forEach(function (c, i) {
@@ -345,9 +346,10 @@
                 cvs.toDataURL('image/jpeg', 0.9);
                 return cvs;
             } catch (e) {
-                // Fallback proxy if ESP32-CAM lacks CORS headers
+                // Fallback proxy hanya dijalankan bila Auto-Sync aktif (mencegah request kamera saat OFF)
+                var autoOn = !(core && core.isAutoSyncEnabled) || core.isAutoSyncEnabled();
                 var s = core.settings();
-                if (s && s.camIp) {
+                if (autoOn && s && s.camIp) {
                     var res = await fetch('/api/camera/snapshot?ip=' + encodeURIComponent(s.camIp));
                     if (res.ok) {
                         var blob = await res.blob();
