@@ -1,15 +1,11 @@
-/* js/pages/lstm_page.js - Halaman LSTM: Prediksi 4 Fase (Benih -> Bibit -> Mendekati Panen -> Masa Panen) & Siklus 42 Hari
-   Terintegrasi otomatis dengan TimeDistributed CNN-LSTM saat foto selada keriting diunggah dari halaman CNN.
+/* js/pages/lstm_page.js - Halaman LSTM: DAP Controller (1-42 Hari), Prediksi 4 Hari Ke Depan (T+1 s.d. T+4),
+   Penghitung, Tabel Ringkasan, dan Kurva Longitudinal Tersinkronisasi Otomatis dengan Upload/Latih CNN.
 */
 (function () {
     'use strict';
 
-    /* ── Konstanta 4 Fase Kematangan Selada Keriting (Siklus 42 Hari) ── */
-    var STAGE0_MAX = 25;   // <= 10 HST (< 25%) : Benih (Sudah lewat 10 hari)
-    var STAGE1_MAX = 65;   // 11-27 HST (25-<65%): Bibit
-    var STAGE2_MAX = 85;   // 28-37 HST (65-<85%): Mendekati Panen
-                           // 38-42 HST (>= 85%) : Masa Panen / Siap Panen
-
+    var DAP_MIN = 1;
+    var DAP_MAX = 42;
     var HARVEST_TARGET_DEFAULT = 42;
     var CIRC = 339.3; // 2 * Math.PI * 54
 
@@ -42,18 +38,43 @@
             '</svg>'
     };
 
-    var PHASE_DEFS = [
-        { phase: 1, name: 'Benih', hstRange: '1–10 HST (Sudah Lewat)', hstMid: 5, defaultPct: 14, icon: BOTANICAL_SVGS.sprout, badgeColor: '#a3e635', badgeBg: 'rgba(163,230,53,0.16)', color: '--ok' },
-        { phase: 2, name: 'Bibit', hstRange: '11–27 HST', hstMid: 11, defaultPct: 35, icon: BOTANICAL_SVGS.expanding, badgeColor: '#38bdf8', badgeBg: 'rgba(56,189,248,0.16)', color: '--ok' },
-        { phase: 3, name: 'Mendekati Panen', hstRange: '28–37 HST', hstMid: 32, defaultPct: 74, icon: BOTANICAL_SVGS.crisphead, badgeColor: '#facc15', badgeBg: 'rgba(234,179,8,0.16)', color: '--dry' },
-        { phase: 4, name: 'Masa Panen', hstRange: '38–42 HST', hstMid: 42, defaultPct: 95, icon: BOTANICAL_SVGS.harvest, badgeColor: '#4ade80', badgeBg: 'rgba(34,197,94,0.22)', color: '--bad' }
+    var STEP_THEMES = [
+        { step: 1, icon: BOTANICAL_SVGS.sprout, badgeColor: '#a3e635', badgeBg: 'rgba(163,230,53,0.16)', color: '--ok' },
+        { step: 2, icon: BOTANICAL_SVGS.expanding, badgeColor: '#38bdf8', badgeBg: 'rgba(56,189,248,0.16)', color: '--ok' },
+        { step: 3, icon: BOTANICAL_SVGS.crisphead, badgeColor: '#facc15', badgeBg: 'rgba(234,179,8,0.16)', color: '--dry' },
+        { step: 4, icon: BOTANICAL_SVGS.harvest, badgeColor: '#4ade80', badgeBg: 'rgba(34,197,94,0.22)', color: '--bad' }
     ];
 
-    function stageInfo(pct) {
-        if (pct < STAGE0_MAX) return { phase: 1, name: 'Benih', color: '--ok', short: 'Benih', badgeColor: '#a3e635', badgeBg: 'rgba(163,230,53,0.16)' };
-        if (pct < STAGE1_MAX) return { phase: 2, name: 'Bibit', color: '--ok', short: 'Bibit', badgeColor: '#38bdf8', badgeBg: 'rgba(56,189,248,0.16)' };
-        if (pct < STAGE2_MAX) return { phase: 3, name: 'Mendekati Panen', color: '--dry', short: 'Mendekati Panen', badgeColor: '#facc15', badgeBg: 'rgba(234,179,8,0.16)' };
-        return { phase: 4, name: 'Masa Panen', color: '--bad', short: 'Siap Panen', badgeColor: '#4ade80', badgeBg: 'rgba(34,197,94,0.22)' };
+    function clampDap(v) {
+        var n = Math.round(Number(v) || 1);
+        return Math.max(DAP_MIN, Math.min(DAP_MAX, n));
+    }
+
+    function growthCategory(pct) {
+        if (pct < 25) return { name: 'Pertumbuhan Awal', color: '--ok', short: 'Awal', badgeColor: '#a3e635', badgeBg: 'rgba(163,230,53,0.16)' };
+        if (pct < 65) return { name: 'Vegetatif Aktif', color: '--ok', short: 'Vegetatif', badgeColor: '#38bdf8', badgeBg: 'rgba(56,189,248,0.16)' };
+        if (pct < 85) return { name: 'Pematangan Daun', color: '--dry', short: 'Pematangan', badgeColor: '#facc15', badgeBg: 'rgba(234,179,8,0.16)' };
+        return { name: 'Panen Optimal', color: '--bad', short: 'Optimal', badgeColor: '#4ade80', badgeBg: 'rgba(34,197,94,0.22)' };
+    }
+
+    function todayIsoLocal() {
+        var d = new Date();
+        var offMs = d.getTime() - d.getTimezoneOffset() * 60000;
+        return new Date(offMs).toISOString().slice(0, 10);
+    }
+
+    function addDaysIso(baseIso, offsetDays) {
+        var parts = String(baseIso || todayIsoLocal()).split('-');
+        var y = Number(parts[0]) || 2026;
+        var m = (Number(parts[1]) || 1) - 1;
+        var d = Number(parts[2]) || 1;
+        var dt = new Date(y, m, d + (Number(offsetDays) || 0), 12, 0, 0);
+        var iso = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+        return {
+            iso: iso,
+            shortLabel: dt.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' }),
+            dayMonth: dt.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
+        };
     }
 
     function sigmoidAct(z) { return 1 / (1 + Math.exp(-z)); }
@@ -71,23 +92,25 @@
     window.SeladaModules.push(function (core) {
 
         var $ = function (s) { return document.querySelector(s); };
-        var TIMELINE_KEY = 'selada_lstm_cnn_timeline_v1';
+        var TIMELINE_KEY = 'selada_lstm_cnn_timeline_v2';
 
-        var DEFAULT_BIBIT_DAY = 11;
+        var DEFAULT_DAP = 11;
         var harvestDay = HARVEST_TARGET_DEFAULT;
         var cardImages = { 1: null, 2: null, 3: null, 4: null };
         var cnnTimeline = {
             startTs: null,
-            sliderDay: DEFAULT_BIBIT_DAY,
+            inputDate: todayIsoLocal(),
+            sliderDay: DEFAULT_DAP,
             sliderActive: false,
-            activePhase: 0,
             activePct: 0,
+            lastImgDataUrl: '',
             slots: { 1: null, 2: null, 3: null, 4: null },
             deletedSlots: {},
+            deletedForecastSteps: {},
             dailyForecast: [],
             clearedByUser: false
         };
-        var phaseCardsData = [];
+        var forwardCardsData = [];
         var dailyForecastRows = [];
         var currentModalDay = 1;
         var targetUploadDay = 1;
@@ -115,38 +138,33 @@
             };
         }
 
-        /* ── Urutan Hari -> Fase & Persentase Siklus 42 Hari ── */
-        function dayOrderToMaturity(dayVal) {
-            var d = Math.max(1, Math.min(harvestDay, Number(dayVal) || 1));
-            // Hari ke-1 saat ini masuk fase awal Bibit (Benih sudah lewat) bila tanaman mulai dipantau sbg bibit
-            // atau mengikuti proporsi 42 HST: Benih 1..7 (<15%), Bibit 8..27 (18%..62%), Mendekati Panen 28..37 (65%..84%), Masa Panen 38..42 (85%..100%)
-            if (d <= DEFAULT_BIBIT_DAY && cnnTimeline.activePhase === 2) {
-                var sl2 = cnnTimeline.slots && cnnTimeline.slots[2];
-                return sl2 ? Number(sl2.pct) : 35;
-            }
-            return Math.min(100, Math.round((d / harvestDay) * 100));
+        /* ── Konversi DAP (Hari 1-42) -> Estimasi Kematangan (%) ── */
+        function dapToMaturity(dapVal) {
+            var target = clampDap(harvestDay || HARVEST_TARGET_DEFAULT);
+            var d = Math.max(DAP_MIN, Math.min(target, clampDap(dapVal)));
+            return Math.min(100, Math.max(2, Math.round((d / target) * 100)));
         }
 
-        /* ── Mesin Prediksi TimeDistributed CNN-LSTM (Hochreiter & Schmidhuber, 1997) ── */
-        function runTimeDistributedCnnLstm(cnn, overrideBasePct, overrideDay) {
+        /* ── Mesin Prediksi TimeDistributed CNN-LSTM: Horizon 4 Hari Ke Depan (T+1 s.d. T+4) ── */
+        function runTimeDistributedCnnLstm(cnn, overrideBasePct, overrideDap, overrideDate) {
             var snap = currentSensorSnapshot();
             var leafCm = cnn ? Number(cnn.leafWidthCm || 5.0) : 5.0;
+            var targetMax = clampDap(harvestDay || HARVEST_TARGET_DEFAULT);
+            var startDap = clampDap(overrideDap !== undefined ? overrideDap : (cnnTimeline.sliderDay || DEFAULT_DAP));
+            var baseDateIso = overrideDate || cnnTimeline.inputDate || todayIsoLocal();
+
             var rawPct = overrideBasePct !== undefined
-                ? overrideBasePct
-                : (cnn ? Math.max(0, Math.min(100, Math.round(Number(cnn.maturityPct || 0)))) : 35);
+                ? Number(overrideBasePct)
+                : (cnn ? Math.max(2, Math.min(100, Math.round(Number(cnn.maturityPct || 0)))) : dapToMaturity(startDap));
+            var basePct = Math.max(2, Math.min(98, rawPct));
             var greenPct = cnn ? Number(cnn.greenRatio || 85) : 85;
 
-            var isBibitNow = (leafCm >= 2.2 && leafCm < 10.5) || (rawPct >= STAGE0_MAX && rawPct < STAGE1_MAX);
-            var basePct = (overrideBasePct === undefined && isBibitNow)
-                ? Math.max(STAGE0_MAX + 3, Math.min(54, rawPct))
-                : rawPct;
-
             var yObs = Math.max(0.04, basePct / 100.0);
-            var xWidth = Math.min(1.05, Math.max(0.05, leafCm / 15.0));
+            var xWidth = Math.min(1.05, Math.max(0.05, leafCm / 20.0));
             var xGreen = Math.min(1.0, Math.max(0.1, greenPct / 100.0));
-            var xSoil = snap.hasSensor ? Math.max(0.2, Math.min(1.0, 1.0 - Math.abs(snap.soil - 70.0) / 50.0)) : 0.85;
-            var xTemp = snap.hasSensor ? Math.max(0.2, Math.min(1.0, 1.0 - Math.abs(snap.temp - 24.0) / 20.0)) : 0.85;
-            var xHum  = snap.hasSensor ? Math.max(0.2, Math.min(1.0, 1.0 - Math.abs(snap.hum - 70.0) / 50.0)) : 0.85;
+            var xSoil = snap.hasSensor ? Math.max(0.2, Math.min(1.0, 1.0 - Math.abs(snap.soil - 71.5) / 45.0)) : 0.85;
+            var xTemp = snap.hasSensor ? Math.max(0.2, Math.min(1.0, 1.0 - Math.abs(snap.temp - 26.0) / 16.0)) : 0.85;
+            var xHum  = snap.hasSensor ? Math.max(0.2, Math.min(1.0, 1.0 - Math.abs(snap.hum - 70.0) / 40.0)) : 0.85;
             var xEnv  = 0.40 * xGreen + 0.25 * xSoil + 0.20 * xTemp + 0.15 * xHum;
             var uVec  = 0.45 * yObs + 0.30 * xWidth + 0.25 * xEnv;
 
@@ -159,107 +177,96 @@
             var hPrev = yObs;
             var CPrev = atanhAct(Math.max(0.04, Math.min(0.985, yObs / oInit)));
 
-            var startDay = Number(overrideDay || cnnTimeline.sliderDay || DEFAULT_BIBIT_DAY);
-            var now = Date.now();
             var seq = [];
+            var prevPct = basePct;
 
-            for (var step = 0; step < 4; step++) {
-                var t = step + 1;
+            // T+1, T+2, T+3, T+4 (Strict 4 hari ke depan setelah tanggal input T)
+            for (var step = 1; step <= 4; step++) {
                 var f_t = sigmoidAct(wf_h * hPrev + wf_x * uVec + bf);
                 var i_t = sigmoidAct(wi_h * hPrev + wi_x * xEnv + bi);
                 var cTilde = tanhAct(wC_h * hPrev + wC_x * uVec + bC);
-                var C_t, o_t, h_t, yHat;
+                var C_t = f_t * CPrev + i_t * cTilde;
+                var o_t = sigmoidAct(wo_h * hPrev + wo_x * uVec + bo);
+                var h_t = o_t * tanhAct(C_t);
 
-                if (t === 1) {
-                    C_t = CPrev;
-                    o_t = oInit;
-                    h_t = o_t * tanhAct(C_t);
-                    yHat = yObs;
-                } else {
-                    C_t = f_t * CPrev + i_t * cTilde;
-                    o_t = sigmoidAct(wo_h * hPrev + wo_x * uVec + bo);
-                    h_t = o_t * tanhAct(C_t);
-                    var minStep = yObs + step * (0.015 + 0.012 * xEnv);
-                    yHat = Math.min(0.99, Math.max(minStep, h_t));
-                }
-
+                var minGain = step * (0.018 + 0.015 * xEnv);
+                var yHat = Math.min(1.0, Math.max(yObs + minGain, h_t));
                 var predPct = Math.round(yHat * 100);
-                // Jika kondisi awal masih fase Bibit, pastikan 4 hari ke depan berkembang bertahap tetap dalam rentang Bibit (< 65%)
-                if (basePct >= STAGE0_MAX && basePct < STAGE1_MAX) {
-                    predPct = Math.min(STAGE1_MAX - 1, Math.max(basePct + step * 2, predPct));
-                } else {
-                    predPct = Math.min(100, Math.max(basePct + step, predPct));
-                }
+                var stepDelta = Math.max(2, Math.round(1.5 + 2.2 * xEnv));
+                predPct = Math.min(100, Math.max(prevPct + stepDelta, predPct));
+                prevPct = predPct;
 
-                var futDay = Math.min(harvestDay, startDay + step);
-                var targetDate = new Date(now + step * 86400000);
+                var futDap = Math.min(targetMax, startDap + step);
+                var dInfo = addDaysIso(baseDateIso, step);
+                var th = STEP_THEMES[step - 1];
+                var cat = growthCategory(predPct);
+
                 seq.push({
-                    step: t,
-                    dayOrder: futDay,
-                    hst: futDay,
-                    dateStr: targetDate.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' }),
+                    step: step,
+                    day: step,
+                    offsetLabel: 'T+' + step,
+                    titleLabel: 'HARI +' + step,
+                    dap: futDap,
+                    hst: futDap,
+                    isoDate: dInfo.iso,
+                    dateStr: dInfo.shortLabel,
+                    dayMonth: dInfo.dayMonth,
                     soil: snap.hasSensor ? snap.soil.toFixed(1) : '70.0',
-                    temp: snap.hasSensor ? snap.temp.toFixed(1) : '27.0',
-                    hum: snap.hasSensor ? snap.hum.toFixed(1) : '72.0',
+                    temp: snap.hasSensor ? snap.temp.toFixed(1) : '26.0',
+                    hum: snap.hasSensor ? snap.hum.toFixed(1) : '70.0',
                     pct: predPct,
-                    stage: stageInfo(predPct)
+                    stage: cat,
+                    icon: th.icon,
+                    badgeColor: th.badgeColor,
+                    badgeBg: th.badgeBg,
+                    color: th.color
                 });
 
                 CPrev = C_t;
                 hPrev = h_t;
             }
-            return { basePct: basePct, activePhase: stageInfo(basePct).phase, sequence: seq };
+            return { basePct: basePct, startDap: startDap, inputDate: baseDateIso, sequence: seq };
         }
 
         function ingestCnnToTimeline(cnn, opts) {
             opts = opts || {};
             if (!cnn || cnn.isLettuce === false) return;
             var ts = Number(cnn.timestamp) || Date.now();
-            var snap = currentSensorSnapshot();
+            var d = new Date(ts);
+            var cnnIso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+            if (!cnnTimeline.inputDate) cnnTimeline.inputDate = cnnIso;
 
-            var out = runTimeDistributedCnnLstm(cnn);
-            var activePhase = out.activePhase; // 1=Benih, 2=Bibit, 3=Mendekati Panen, 4=Masa Panen
-
-            cnnTimeline.startTs = ts;
-            cnnTimeline.activePhase = activePhase;
-            cnnTimeline.activePct = out.basePct;
-            cnnTimeline.clearedByUser = false;
-            cnnTimeline.sliderActive = false;
-            cnnTimeline.deletedSlots = {};
-            cnnTimeline.deletedForecastSteps = {};
-            var todayHst = (core && core.calcHst) ? Math.max(DEFAULT_BIBIT_DAY, core.calcHst(Date.now())) : DEFAULT_BIBIT_DAY;
-            cnnTimeline.sliderDay = activePhase === 2 ? todayHst : (activePhase === 1 ? 5 : (activePhase === 3 ? 30 : 40));
-            if (!cnnTimeline.slots) cnnTimeline.slots = { 1: null, 2: null, 3: null, 4: null };
-
-            // Tempatkan gambar CNN pada kartu fase yang sesuai (Benih=1, Bibit=2, Mendekati Panen=3, Siap Panen=4)
-            if (cnn.imgDataUrl) {
-                cardImages[activePhase] = cnn.imgDataUrl;
+            // Sinkronkan DAP dengan estimasi kematangan jika user belum memindah slider secara manual
+            var estDap = clampDap(Math.round((Number(cnn.maturityPct || 30) / 100) * (harvestDay || DAP_MAX)));
+            if (!cnnTimeline.sliderActive) {
+                cnnTimeline.sliderDay = Math.max(DAP_MIN, Math.min(DAP_MAX, estDap));
             }
 
-            // Isi keempat kartu fase sepanjang siklus 42 hari
-            PHASE_DEFS.forEach(function (pd) {
-                var pIdx = pd.phase;
-                var pctVal = pd.defaultPct;
-                if (pIdx === activePhase) {
-                    pctVal = out.basePct;
-                } else if (pIdx < activePhase) {
-                    pctVal = pIdx === 1 ? 14 : (pIdx === 2 ? 62 : 84);
-                } else {
-                    pctVal = pd.defaultPct;
+            var out = runTimeDistributedCnnLstm(cnn, Number(cnn.maturityPct || 0), cnnTimeline.sliderDay, cnnTimeline.inputDate);
+
+            cnnTimeline.startTs = ts;
+            cnnTimeline.activePct = out.basePct;
+            if (cnn.imgDataUrl) cnnTimeline.lastImgDataUrl = cnn.imgDataUrl;
+            cnnTimeline.clearedByUser = false;
+            cnnTimeline.deletedSlots = {};
+            cnnTimeline.deletedForecastSteps = {};
+            if (!cnnTimeline.slots) cnnTimeline.slots = { 1: null, 2: null, 3: null, 4: null };
+
+            out.sequence.forEach(function (item) {
+                var k = item.step;
+                if (cnn.imgDataUrl && !cardImages[k]) {
+                    cardImages[k] = cnn.imgDataUrl;
                 }
-                cnnTimeline.slots[pIdx] = {
-                    phase: pIdx,
-                    name: pd.name,
-                    hstRange: pd.hstRange,
-                    hst: pIdx === activePhase ? Number(cnnTimeline.sliderDay || 1) : pd.hstMid,
-                    pct: pctVal,
-                    statusLabel: pIdx < activePhase ? 'Sudah Lewat ✓' : (pIdx === activePhase ? '● Aktif Hari Ini' : 'Proyeksi LSTM'),
-                    passed: pIdx < activePhase,
-                    active: pIdx === activePhase,
-                    soil: snap.hasSensor ? snap.soil.toFixed(1) : '70.0',
-                    temp: snap.hasSensor ? snap.temp.toFixed(1) : '27.0',
-                    hum: snap.hasSensor ? snap.hum.toFixed(1) : '72.0',
-                    img: cardImages[pIdx] || (pIdx === activePhase ? (cnn.imgDataUrl || '') : ''),
+                cnnTimeline.slots[k] = {
+                    step: k,
+                    dap: item.dap,
+                    isoDate: item.isoDate,
+                    dateStr: item.dateStr,
+                    pct: item.pct,
+                    soil: item.soil,
+                    temp: item.temp,
+                    hum: item.hum,
+                    img: cardImages[k] || cnn.imgDataUrl || cnnTimeline.lastImgDataUrl || '',
                     ts: ts
                 };
             });
@@ -270,8 +277,7 @@
             if (!opts.silent) {
                 render();
                 if (core && core.toast) {
-                    var phName = PHASE_DEFS[activePhase - 1] ? PHASE_DEFS[activePhase - 1].name : 'Bibit';
-                    core.toast('🧠 Foto CNN masuk ke LSTM (Card ' + activePhase + ': ' + phName + ' · Siklus 42 hari diperbarui).');
+                    core.toast('🧠 Foto CNN dilatih & disinkronkan ke LSTM + Kurva Longitudinal (T+1 s.d. T+4).');
                 }
             }
         }
@@ -279,8 +285,8 @@
         function loadLSTMState() {
             try {
                 var s = core.settings();
-                harvestDay = Number(s.harvestDay) || HARVEST_TARGET_DEFAULT;
-            } catch (e) { }
+                harvestDay = clampDap(Number(s.harvestDay) || HARVEST_TARGET_DEFAULT);
+            } catch (e) { harvestDay = HARVEST_TARGET_DEFAULT; }
 
             try {
                 var rawImgs = localStorage.getItem('selada_lstm_card_images');
@@ -298,10 +304,11 @@
                     var parsedTl = JSON.parse(rawTl);
                     if (parsedTl && typeof parsedTl === 'object') {
                         cnnTimeline.startTs = parsedTl.startTs || null;
-                        cnnTimeline.sliderDay = Number(parsedTl.sliderDay) || DEFAULT_BIBIT_DAY;
+                        cnnTimeline.inputDate = parsedTl.inputDate || todayIsoLocal();
+                        cnnTimeline.sliderDay = clampDap(parsedTl.sliderDay || DEFAULT_DAP);
                         cnnTimeline.sliderActive = !!parsedTl.sliderActive;
-                        cnnTimeline.activePhase = Number(parsedTl.activePhase) || 0;
                         cnnTimeline.activePct = Number(parsedTl.activePct) || 0;
+                        cnnTimeline.lastImgDataUrl = parsedTl.lastImgDataUrl || '';
                         cnnTimeline.slots = parsedTl.slots || { 1: null, 2: null, 3: null, 4: null };
                         cnnTimeline.deletedSlots = (parsedTl.deletedSlots && typeof parsedTl.deletedSlots === 'object') ? parsedTl.deletedSlots : {};
                         cnnTimeline.deletedForecastSteps = (parsedTl.deletedForecastSteps && typeof parsedTl.deletedForecastSteps === 'object') ? parsedTl.deletedForecastSteps : {};
@@ -325,37 +332,40 @@
         function saveLSTMState() {
             try {
                 var s = core.settings();
-                s.harvestDay = harvestDay;
+                s.harvestDay = clampDap(harvestDay);
                 core.save();
             } catch (e) { }
         }
 
         function getEffectiveState() {
-            var hasCnn = !!(cnnTimeline.slots && (cnnTimeline.slots[1] || cnnTimeline.slots[2] || cnnTimeline.slots[3] || cnnTimeline.slots[4]));
-            var dayIdx = Math.max(1, Math.min(harvestDay, Number(cnnTimeline.sliderDay) || DEFAULT_BIBIT_DAY));
+            var targetMax = clampDap(harvestDay || HARVEST_TARGET_DEFAULT);
+            var hasSlot = !!(cnnTimeline.slots && (cnnTimeline.slots[1] || cnnTimeline.slots[2] || cnnTimeline.slots[3] || cnnTimeline.slots[4]));
+            var hasCnn = hasSlot || !!cnnTimeline.startTs;
+            var dayIdx = Math.max(DAP_MIN, Math.min(targetMax, clampDap(cnnTimeline.sliderDay || DEFAULT_DAP)));
 
             if (!hasCnn && !cnnTimeline.sliderActive) {
-                return { hasData: false, day: dayIdx, pct: 0, phase: 0, stage: null, source: 'standby' };
+                return { hasData: false, day: dayIdx, pct: 0, stage: null, source: 'standby', inputDate: cnnTimeline.inputDate || todayIsoLocal() };
             }
 
-            // Jika pengguna menggeser urutan hari (> 1 atau slider digeser manual), sesuaikan fase di siklus 42 hari
             var pct = 0;
             if (cnnTimeline.sliderActive) {
-                pct = dayOrderToMaturity(dayIdx);
-                if (dayIdx === DEFAULT_BIBIT_DAY && hasCnn) {
-                    var activeSlot = cnnTimeline.slots[cnnTimeline.activePhase || 2];
-                    if (activeSlot) pct = Number(activeSlot.pct);
-                }
+                pct = dapToMaturity(dayIdx);
             } else if (hasCnn) {
-                var slot = cnnTimeline.slots[cnnTimeline.activePhase || 2];
-                pct = (slot && slot.pct) ? Number(slot.pct) : (cnnTimeline.activePct || 35);
+                pct = cnnTimeline.activePct ? Number(cnnTimeline.activePct) : dapToMaturity(dayIdx);
             }
-            var st = stageInfo(pct);
-            return { hasData: true, day: dayIdx, pct: pct, phase: st.phase, stage: st, source: hasCnn ? 'cnn_lstm' : 'slider' };
+            var st = growthCategory(pct);
+            return {
+                hasData: true,
+                day: dayIdx,
+                pct: pct,
+                stage: st,
+                source: hasCnn ? 'cnn_lstm' : 'slider',
+                inputDate: cnnTimeline.inputDate || todayIsoLocal()
+            };
         }
 
         function updateGauge(pct, isStandby) {
-            var st = stageInfo(pct);
+            var st = growthCategory(pct);
             var fill = $('#gaugeFill');
             if (fill) {
                 var offset = CIRC * (1 - Math.min(100, Math.max(0, pct)) / 100);
@@ -374,144 +384,208 @@
 
         function updateAgeDisplay() {
             var eff = getEffectiveState();
-            var target = harvestDay || HARVEST_TARGET_DEFAULT;
+            var target = clampDap(harvestDay || HARVEST_TARGET_DEFAULT);
             var dayNum = eff.day;
             var pct = eff.pct;
-            var stage = eff.hasData ? eff.stage : { name: 'STANDBY (Hari 1)', color: '--muted', badgeColor: '#94a3b8' };
+            var cat = eff.hasData ? eff.stage : { name: 'STANDBY', color: '--muted', badgeColor: '#94a3b8' };
 
             if ($('#lstmHst')) $('#lstmHst').textContent = dayNum;
             if ($('#lstmTargetInline')) $('#lstmTargetInline').textContent = target;
-            if ($('#lstmSliderMaxLabel')) $('#lstmSliderMaxLabel').textContent = target + ' Hari';
+            if ($('#lstmSliderMaxLabel')) $('#lstmSliderMaxLabel').textContent = 'Hari ' + target + ' (Batas Maks.)';
             if ($('#lstmDaySlider')) {
+                $('#lstmDaySlider').min = String(DAP_MIN);
                 $('#lstmDaySlider').max = String(target);
                 $('#lstmDaySlider').value = String(dayNum);
             }
-            if ($('#lstmDaySliderVal')) $('#lstmDaySliderVal').textContent = 'Hari ' + dayNum;
+            if ($('#lstmDaySliderVal')) $('#lstmDaySliderVal').textContent = 'Hari ' + dayNum + ' DAP';
 
             var pill = $('#lstmAgePill');
             if (pill) {
-                pill.textContent = eff.hasData ? (stage.name + ' (Hari ' + dayNum + ')') : ('STANDBY (Hari ' + dayNum + ')');
-                pill.style.setProperty('--z', 'var(' + stage.color + ')');
-                pill.style.color = stage.badgeColor;
+                pill.textContent = eff.hasData ? ('DAP Hari ' + dayNum + ' · ' + cat.short) : ('STANDBY (DAP ' + dayNum + ')');
+                pill.style.setProperty('--z', 'var(' + cat.color + ')');
+                pill.style.color = cat.badgeColor;
             }
 
             var hintEl = $('#lstmAgeHint');
             if (hintEl) {
                 if (!eff.hasData) {
-                    hintEl.textContent = 'STANDBY: Unggah foto di CNN atau geser urutan hari ke-1 s/d ' + target + ' untuk melihat prediksi.';
+                    hintEl.textContent = 'STANDBY: Unggah foto di CNN atau geser DAP Controller (Hari 1–' + target + ') untuk memulai prediksi T+1 s.d. T+4.';
                 } else {
                     var rem = target - dayNum;
-                    hintEl.textContent = 'Hari ke-' + dayNum + ' · Fase ' + stage.name + (rem > 0 ? (' · Sisa ' + rem + ' hari menuju panen (' + target + ' HST)') : ' · Target panen tercapai!');
+                    hintEl.textContent = 'DAP Hari ke-' + dayNum + ' dari ' + target + ' · ' + cat.name + (rem > 0 ? (' · Sisa ' + rem + ' hari ke batas siklus 42 DAP') : ' · Batas siklus 42 DAP tercapai');
                 }
             }
 
             var bar = $('#lstmAgeBar'), prog = $('#lstmAgeProgress');
             if (bar) bar.style.width = pct.toFixed(1) + '%';
-            if (prog) prog.textContent = eff.hasData ? (Math.round(pct) + '% · Fase ' + stage.name) : 'STANDBY: 0% (Menunggu Foto CNN)';
+            if (prog) prog.textContent = eff.hasData ? (Math.round(pct) + '% · ' + cat.name + ' (' + dayNum + '/' + target + ' DAP)') : 'STANDBY: 0% (Menunggu Foto CNN)';
 
             updateGauge(pct, !eff.hasData);
         }
 
-        function computeFourPhaseCards() {
+        function renderDateSelectorBar() {
+            var baseIso = cnnTimeline.inputDate || todayIsoLocal();
+            var inp = $('#lstmInputDate');
+            if (inp && inp.value !== baseIso) inp.value = baseIso;
+
+            var d1 = addDaysIso(baseIso, 1);
+            var d4 = addDaysIso(baseIso, 4);
+            var infoEl = $('#lstmDateForecastInfo');
+            if (infoEl) {
+                infoEl.textContent = 'T = ' + addDaysIso(baseIso, 0).dayMonth + ' → Prediksi: ' + d1.dayMonth + ' (T+1) s.d. ' + d4.dayMonth + ' (T+4)';
+            }
+
+            var quickEl = $('#lstmDateQuickTabs');
+            if (quickEl) {
+                var today = todayIsoLocal();
+                var offsets = [-2, -1, 0, 1, 2];
+                quickEl.innerHTML = offsets.map(function (off) {
+                    var info = addDaysIso(today, off);
+                    var active = info.iso === baseIso;
+                    var tag = off === 0 ? 'Hari Ini' : info.dayMonth;
+                    return '<button type="button" class="cdf-tab' + (active ? ' active' : '') + '" data-lstm-date="' + info.iso + '" title="Pilih tanggal input ' + info.iso + '">' + tag + '</button>';
+                }).join('');
+            }
+        }
+
+        function computeFourDayCards() {
             var eff = getEffectiveState();
             var snap = currentSensorSnapshot();
+            var baseIso = eff.inputDate || todayIsoLocal();
+            var targetMax = clampDap(harvestDay || HARVEST_TARGET_DEFAULT);
 
             if (!eff.hasData) {
-                phaseCardsData = PHASE_DEFS.map(function (pd) {
+                forwardCardsData = STEP_THEMES.map(function (th) {
+                    var step = th.step;
+                    var dInfo = addDaysIso(baseIso, step);
+                    var futDap = Math.min(targetMax, eff.day + step);
                     return {
-                        day: pd.phase,
-                        phaseName: pd.name,
-                        hstRange: pd.hstRange,
+                        day: step,
+                        step: step,
+                        offsetLabel: 'T + ' + step,
+                        titleLabel: 'HARI +' + step,
+                        dateLabel: dInfo.shortLabel,
+                        dayMonth: dInfo.dayMonth,
+                        isoDate: dInfo.iso,
+                        dap: futDap,
+                        subText: dInfo.shortLabel + ' · DAP ' + futDap,
                         locked: true,
                         standby: true,
                         statusPill: 'STANDBY',
                         pct: 0,
-                        stageName: pd.name,
-                        svgIcon: pd.icon,
+                        stageName: 'T+' + step,
+                        svgIcon: th.icon,
                         soil: snap.hasSensor ? snap.soil.toFixed(1) : '0.0',
                         temp: snap.hasSensor ? snap.temp.toFixed(1) : '0.0',
                         hum: snap.hasSensor ? snap.hum.toFixed(1) : '0.0',
                         badgeColor: '#94a3b8',
                         badgeBg: 'rgba(100,116,139,0.18)',
                         color: '--muted',
-                        recom: 'Unggah foto tanaman selada keriting di halaman CNN agar TimeDistributed CNN-LSTM otomatis mengisi fase ' + pd.name + '.'
+                        recom: 'Unggah & latih foto di halaman CNN atau geser DAP Controller untuk menghitung prediksi T+' + step + ' (' + dInfo.shortLabel + ').'
                     };
                 });
-                return phaseCardsData;
+                return forwardCardsData;
             }
 
-            var curPhase = eff.phase;
-            phaseCardsData = PHASE_DEFS.map(function (pd) {
-                var p = pd.phase;
-                var isDel = cnnTimeline.deletedSlots && cnnTimeline.deletedSlots[p];
+            var lastCnn = window.SeladaLastCNN;
+            if (!lastCnn) { try { lastCnn = JSON.parse(localStorage.getItem('selada_last_cnn') || 'null'); } catch (e) { } }
+            var out = runTimeDistributedCnnLstm(lastCnn, eff.pct, eff.day, baseIso);
+
+            forwardCardsData = out.sequence.map(function (rw) {
+                var k = rw.step;
+                var isDel = cnnTimeline.deletedSlots && cnnTimeline.deletedSlots[k];
                 if (isDel) {
                     return {
-                        day: p,
-                        phaseName: pd.name,
-                        hstRange: pd.hstRange,
+                        day: k,
+                        step: k,
+                        offsetLabel: 'T + ' + k,
+                        titleLabel: 'HARI +' + k,
+                        dateLabel: rw.dateStr,
+                        dayMonth: rw.dayMonth,
+                        isoDate: rw.isoDate,
+                        dap: rw.dap,
+                        subText: rw.dateStr + ' · DAP ' + rw.dap,
                         locked: true,
                         standby: true,
                         statusPill: 'Dihapus',
                         pct: 0,
-                        stageName: pd.name,
-                        svgIcon: pd.icon,
+                        stageName: 'Dihapus',
+                        svgIcon: rw.icon,
                         soil: '0.0',
                         temp: '0.0',
                         hum: '0.0',
                         badgeColor: '#f87171',
                         badgeBg: 'rgba(239,68,68,0.14)',
                         color: '--bad',
-                        recom: 'Kartu ' + pd.name + ' telah dihapus. Unggah foto baru di CNN atau klik Ganti Foto.'
+                        recom: 'Prediksi Hari +' + k + ' (' + rw.dateStr + ') dihapus. Klik Ganti Foto atau Sinkronkan Ulang.'
                     };
-                }
-                var sl = cnnTimeline.slots ? cnnTimeline.slots[p] : null;
-                var pct = pd.defaultPct;
-                var pillTxt = 'Proyeksi';
-                if (p === curPhase) {
-                    pct = Math.round(eff.pct);
-                    pillTxt = '● Aktif (' + eff.day + ' HST)';
-                } else if (p < curPhase) {
-                    pct = p === 1 ? 14 : (p === 2 ? 62 : 84);
-                    pillTxt = 'Sudah Lewat ✓';
-                } else {
-                    pct = sl && sl.pct ? Number(sl.pct) : pd.defaultPct;
-                    pillTxt = 'Akan Datang';
                 }
 
                 return {
-                    day: p,
-                    phaseName: pd.name,
-                    hstRange: pd.hstRange,
+                    day: k,
+                    step: k,
+                    offsetLabel: 'T + ' + k,
+                    titleLabel: 'HARI +' + k,
+                    dateLabel: rw.dateStr,
+                    dayMonth: rw.dayMonth,
+                    isoDate: rw.isoDate,
+                    dap: rw.dap,
+                    subText: rw.dateStr + ' · DAP ' + rw.dap,
                     locked: false,
                     standby: false,
-                    statusPill: pillTxt,
-                    pct: pct,
-                    stageName: pd.name,
-                    svgIcon: pd.icon,
-                    soil: snap.hasSensor ? snap.soil.toFixed(1) : (sl && sl.soil ? sl.soil : '70.0'),
-                    temp: snap.hasSensor ? snap.temp.toFixed(1) : (sl && sl.temp ? sl.temp : '27.0'),
-                    hum: snap.hasSensor ? snap.hum.toFixed(1) : (sl && sl.hum ? sl.hum : '72.0'),
-                    badgeColor: pd.badgeColor,
-                    badgeBg: pd.badgeBg,
-                    color: pd.color,
-                    recom: p < curPhase
-                        ? ('Fase ' + pd.name + ' (' + pd.hstRange + ') telah terlewati.')
-                        : (p === curPhase
-                            ? ('Tanaman berada pada fase ' + pd.name + ' (' + pct + '%).')
-                            : ('Proyeksi TimeDistributed CNN-LSTM memasuki fase ' + pd.name + ' pada rentang ' + pd.hstRange + '.'))
+                    statusPill: 'T+' + k + ' · DAP ' + rw.dap,
+                    pct: rw.pct,
+                    stageName: rw.stage.name,
+                    svgIcon: rw.icon,
+                    soil: rw.soil,
+                    temp: rw.temp,
+                    hum: rw.hum,
+                    badgeColor: rw.badgeColor,
+                    badgeBg: rw.badgeBg,
+                    color: rw.color,
+                    recom: 'Prediksi TimeDistributed CNN-LSTM untuk ' + rw.dateStr + ' (T+' + k + ', DAP ke-' + rw.dap + '): estimasi kematangan ' + rw.pct + '% (' + rw.stage.name + ').'
                 };
             });
-            return phaseCardsData;
+            return forwardCardsData;
         }
 
-        function renderMiniSparkline(phaseNum) {
-            var host = $('#miniGraphDay' + phaseNum);
+        function renderCounters(list) {
+            var eff = getEffectiveState();
+            var baseIso = eff.inputDate || todayIsoLocal();
+            var d1 = addDaysIso(baseIso, 1);
+            var d4 = addDaysIso(baseIso, 4);
+
+            var active = (list || []).filter(function (c) { return !c.standby; });
+            if ($('#lstmCntRange')) {
+                $('#lstmCntRange').textContent = d1.dayMonth + ' – ' + d4.dayMonth;
+            }
+            if ($('#lstmCntRangeSub')) {
+                $('#lstmCntRangeSub').textContent = 'Input T: ' + addDaysIso(baseIso, 0).dayMonth + ' · DAP ' + eff.day + ' → ' + Math.min(clampDap(harvestDay), eff.day + 4);
+            }
+            if ($('#lstmCntDays')) {
+                $('#lstmCntDays').textContent = active.length + ' Hari';
+            }
+            if (active.length) {
+                var avg = active.reduce(function (s, c) { return s + Number(c.pct || 0); }, 0) / active.length;
+                var lastCard = active[active.length - 1];
+                if ($('#lstmCntAvgPct')) $('#lstmCntAvgPct').textContent = Math.round(avg) + '%';
+                if ($('#lstmCntFinalPct')) $('#lstmCntFinalPct').textContent = lastCard.pct + '%';
+                if ($('#lstmCntFinalDap')) $('#lstmCntFinalDap').textContent = 'DAP Hari ke-' + lastCard.dap + ' / ' + clampDap(harvestDay);
+            } else {
+                if ($('#lstmCntAvgPct')) $('#lstmCntAvgPct').textContent = '0%';
+                if ($('#lstmCntFinalPct')) $('#lstmCntFinalPct').textContent = '0%';
+                if ($('#lstmCntFinalDap')) $('#lstmCntFinalDap').textContent = 'Menunggu input / foto CNN';
+            }
+        }
+
+        function renderMiniSparkline(stepNum) {
+            var host = $('#miniGraphDay' + stepNum);
             if (!host) return;
             var W = Math.max(host.clientWidth || 180, 140), H = 36;
-            var pcts = phaseCardsData.length === 4 ? phaseCardsData.map(function (f) { return f.pct; }) : [0, 0, 0, 0];
+            var pcts = forwardCardsData.length === 4 ? forwardCardsData.map(function (f) { return f.pct; }) : [0, 0, 0, 0];
 
-            var lbl = $('#miniGraphLabel' + phaseNum);
-            if (lbl) lbl.textContent = PHASE_DEFS[phaseNum - 1].name + ' (' + (pcts[phaseNum - 1] || 0) + '%)';
+            var lbl = $('#miniGraphLabel' + stepNum);
+            if (lbl) lbl.textContent = 'T+' + stepNum + ' (' + (pcts[stepNum - 1] || 0) + '%)';
 
             var pts = [];
             for (var i = 0; i < 4; i++) {
@@ -519,7 +593,7 @@
                 var y = H - 6 - (pcts[i] / 100) * (H - 12);
                 pts.push({ x: x, y: y });
             }
-            var activePts = pts.slice(0, phaseNum);
+            var activePts = pts.slice(0, stepNum);
             var pathD = 'M' + activePts.map(function (p) { return p.x.toFixed(1) + ' ' + p.y.toFixed(1); }).join(' L');
             var areaD = pathD + ' L' + activePts[activePts.length - 1].x.toFixed(1) + ' ' + (H - 2) + ' L' + activePts[0].x.toFixed(1) + ' ' + (H - 2) + ' Z';
 
@@ -527,20 +601,21 @@
             svg += '<path d="' + areaD + '" fill="rgba(34,197,94,0.18)"/>';
             svg += '<path d="' + pathD + '" fill="none" stroke="#22c55e" stroke-width="2.2" stroke-linecap="round"/>';
             pts.forEach(function (p, idx) {
-                var isCur = (idx + 1) === phaseNum;
+                var isCur = (idx + 1) === stepNum;
                 svg += '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + (isCur ? 4.5 : 2.5) + '" fill="' + (isCur ? '#4ade80' : '#10b981') + '"/>';
             });
             svg += '</svg>';
             host.innerHTML = svg;
         }
 
-        function renderFourPhaseCards(list) {
+        function renderFourDayCards(list) {
             var eff = getEffectiveState();
             list.forEach(function (d) {
                 var card = $('#cardDay' + d.day);
                 if (card) card.style.opacity = d.locked ? '0.82' : '1';
 
-                if ($('#daySub' + d.day)) $('#daySub' + d.day).textContent = '(' + d.hstRange + ')';
+                if ($('#dayTitle' + d.day)) $('#dayTitle' + d.day).textContent = d.titleLabel + ' (T+' + d.step + ')';
+                if ($('#daySub' + d.day)) $('#daySub' + d.day).textContent = '(' + d.subText + ')';
                 if ($('#pillDay' + d.day)) {
                     $('#pillDay' + d.day).textContent = d.statusPill;
                     $('#pillDay' + d.day).style.background = d.badgeBg;
@@ -548,7 +623,7 @@
                 }
                 if ($('#pctDay' + d.day))   $('#pctDay' + d.day).textContent = d.pct + '%';
                 if ($('#iconDay' + d.day))  $('#iconDay' + d.day).innerHTML = d.svgIcon;
-                if ($('#stageDay' + d.day)) $('#stageDay' + d.day).textContent = d.phaseName;
+                if ($('#stageDay' + d.day)) $('#stageDay' + d.day).textContent = d.standby ? ('T+' + d.step) : d.stageName;
                 if ($('#soilDay' + d.day))  $('#soilDay' + d.day).textContent = d.soil + ' %';
                 if ($('#tempDay' + d.day))  $('#tempDay' + d.day).textContent = d.temp + ' °C';
                 if ($('#humDay' + d.day))   $('#humDay' + d.day).textContent  = d.hum + ' %';
@@ -557,7 +632,10 @@
 
                 var thumbImg = $('#leafImgThumb' + d.day);
                 var thumbPh = $('#leafThumbPlaceholder' + d.day);
-                var imgSrc = cardImages[d.day] || (cnnTimeline.slots && cnnTimeline.slots[d.day] && cnnTimeline.slots[d.day].img);
+                var imgSrc = cardImages[d.day]
+                    || (cnnTimeline.slots && cnnTimeline.slots[d.day] && cnnTimeline.slots[d.day].img)
+                    || cnnTimeline.lastImgDataUrl
+                    || '';
                 if (imgSrc && !d.standby) {
                     if (thumbImg) { thumbImg.src = imgSrc; thumbImg.style.display = 'block'; }
                     if (thumbPh) thumbPh.style.display = 'none';
@@ -573,20 +651,26 @@
                     pipeBadge.textContent = '⏸️ Standby · Menunggu Foto CNN';
                     pipeBadge.classList.add('standby');
                 } else {
-                    pipeBadge.textContent = '🧠 CNN-LSTM Aktif · Fase ' + eff.stage.name;
+                    pipeBadge.textContent = '🧠 CNN-LSTM Aktif · Prediksi T+1 s.d. T+4';
                     pipeBadge.classList.remove('standby');
                 }
             }
             var srcBadge = $('#lstmSourceBadge');
             if (srcBadge) {
-                srcBadge.textContent = eff.hasData ? ('Aktif: ' + eff.stage.name + ' (Hari ' + eff.day + ')') : 'Standby (Menunggu CNN)';
+                srcBadge.textContent = eff.hasData ? ('Aktif: DAP Hari ' + eff.day + ' (' + Math.round(eff.pct) + '%)') : 'Standby (Menunggu CNN)';
                 srcBadge.style.setProperty('--z', eff.hasData ? 'var(--ok)' : 'var(--muted)');
             }
             var srcText = $('#lstmPredSrcText');
             if (srcText) {
                 srcText.textContent = eff.hasData
-                    ? ('Siklus 42 Hari · Aktif: ' + eff.stage.name + ' (Hari ke-' + eff.day + ')')
+                    ? ('Siklus 1–42 DAP · Basis T = ' + addDaysIso(eff.inputDate, 0).dayMonth + ' (DAP ke-' + eff.day + ')')
                     : 'STANDBY (Otomatis berjalan ketika foto CNN dimasukkan)';
+            }
+            var curveBadge = $('#lstmLongCurveBadge');
+            if (curveBadge) {
+                curveBadge.textContent = eff.hasData
+                    ? ('Aktif · Tersinkronisasi CNN (DAP ' + eff.day + '/' + clampDap(harvestDay) + ')')
+                    : 'Menunggu Sinkronisasi CNN';
             }
         }
 
@@ -598,7 +682,7 @@
             }
             var lastCnn = window.SeladaLastCNN;
             if (!lastCnn) { try { lastCnn = JSON.parse(localStorage.getItem('selada_last_cnn') || 'null'); } catch (e) { } }
-            var out = runTimeDistributedCnnLstm(lastCnn, eff.pct, eff.day);
+            var out = runTimeDistributedCnnLstm(lastCnn, eff.pct, eff.day, eff.inputDate);
             dailyForecastRows = out.sequence;
             return dailyForecastRows;
         }
@@ -609,14 +693,14 @@
             var delMap = (cnnTimeline && cnnTimeline.deletedForecastSteps) || {};
             var rows = computeDailyForecastRows().filter(function (rw) { return !delMap[rw.step]; });
             if (!rows.length) {
-                tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:22px;color:var(--muted)">STANDBY: Unggah foto di halaman CNN, geser urutan hari, atau klik "Perbarui Perhitungan" untuk menampilkan prediksi 4 hari ke depan.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:22px;color:var(--muted)">STANDBY: Unggah/latih foto di halaman CNN atau atur DAP Controller untuk menampilkan prediksi 4 hari ke depan (T+1 s.d. T+4).</td></tr>';
                 return;
             }
             tbody.innerHTML = rows.map(function (rw) {
                 return '<tr>' +
-                    '<td><b>' + rw.dateStr + '</b></td>' +
-                    '<td><span class="pill" style="--z:var(' + rw.stage.color + ')">Hari +' + rw.step + '</span></td>' +
-                    '<td>' + rw.hst + ' HST</td>' +
+                    '<td><b>Hari +' + rw.step + ' (' + rw.offsetLabel + ')</b></td>' +
+                    '<td><span class="pill" style="--z:var(' + rw.stage.color + ')">DAP ' + rw.dap + '</span></td>' +
+                    '<td>' + rw.dateStr + ' <small style="color:var(--muted)">(' + rw.isoDate + ')</small></td>' +
                     '<td><b style="color:#38bdf8">' + rw.soil + ' %</b></td>' +
                     '<td>' + rw.temp + ' &deg;C</td>' +
                     '<td>' + rw.hum + ' %</td>' +
@@ -634,11 +718,11 @@
                 core.toast('Belum ada data prediksi LSTM untuk diunduh. Unggah foto CNN terlebih dahulu.');
                 return;
             }
-            var aoa = [['Hari / Tanggal', 'Urutan', 'Est. HST', 'Kelembaban Tanah (%)', 'Suhu (°C)', 'Kelembaban Udara (%)', 'Kesiapan Panen (%)', 'Tahap Perkembangan']];
+            var aoa = [['Horizon', 'DAP (Hari ke-)', 'Tanggal Prediksi', 'ISO', 'Kelembaban Tanah (%)', 'Suhu (°C)', 'Kelembaban Udara (%)', 'Kematangan (%)', 'Kategori Pertumbuhan']];
             rows.forEach(function (r) {
-                aoa.push([r.dateStr, 'Hari +' + r.step, r.hst + ' HST', Number(r.soil), Number(r.temp), Number(r.hum), Number(r.pct), r.stage.name]);
+                aoa.push(['Hari +' + r.step + ' (' + r.offsetLabel + ')', r.dap + ' DAP', r.dateStr, r.isoDate, Number(r.soil), Number(r.temp), Number(r.hum), Number(r.pct), r.stage.name]);
             });
-            var fname = 'prediksi_lstm_4hari_' + new Date().toISOString().slice(0, 10) + '.xlsx';
+            var fname = 'prediksi_lstm_4hari_' + (cnnTimeline.inputDate || todayIsoLocal()) + '.xlsx';
             if (window.SeladaXlsx) {
                 var blob = window.SeladaXlsx.build(aoa, 'Prediksi LSTM');
                 window.SeladaXlsx.download(blob, fname);
@@ -655,39 +739,50 @@
             var host = $('#lstmLongChart');
             if (!host) return;
             var eff = getEffectiveState();
-            var totalDays = harvestDay || HARVEST_TARGET_DEFAULT;
-            var w = Math.max(host.clientWidth || 300, 300), h = 230;
-            var m = { l: 44, r: 16, t: 16, b: 32 };
+            var totalDays = clampDap(harvestDay || HARVEST_TARGET_DEFAULT);
+            var w = Math.max(host.clientWidth || 320, 320), h = 236;
+            var m = { l: 44, r: 18, t: 18, b: 32 };
             var iw = w - m.l - m.r, ih = h - m.t - m.b;
-            var X = function (d) { return m.l + (d / totalDays) * iw; };
-            var Y = function (p) { return m.t + (1 - p / 100) * ih; };
+            var X = function (d) { return m.l + ((Math.max(1, d) - 1) / Math.max(1, totalDays - 1)) * iw; };
+            var Y = function (p) { return m.t + (1 - Math.max(0, Math.min(100, p)) / 100) * ih; };
 
             var out = '';
-            [0, 15, 50, 65, 85, 100].forEach(function (v) {
+            [0, 25, 50, 75, 100].forEach(function (v) {
                 var y = Y(v);
                 out += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="rgba(255,255,255,0.08)"/>';
-                out += '<text x="' + (m.l - 6) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-size="10">' + v + '</text>';
+                out += '<text x="' + (m.l - 6) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-size="10">' + v + '%</text>';
             });
-            [0, 7, 14, 21, 28, 35, 42].forEach(function (xd) {
-                if (xd <= totalDays) out += '<text x="' + X(xd).toFixed(1) + '" y="' + (h - 8) + '" text-anchor="middle" fill="var(--muted)" font-size="10">H-' + xd + '</text>';
+            [1, 7, 14, 21, 28, 35, 42].forEach(function (xd) {
+                if (xd <= totalDays) out += '<text x="' + X(xd).toFixed(1) + '" y="' + (h - 8) + '" text-anchor="middle" fill="var(--muted)" font-size="10">D-' + xd + '</text>';
             });
 
             if (!eff.hasData) {
-                out += '<text x="' + (w / 2) + '" y="' + (h / 2) + '" text-anchor="middle" fill="var(--muted)" font-size="12">📷 Standby: Unggah foto selada keriting di CNN untuk memulai kurva perkembangan 42 hari</text>';
+                out += '<text x="' + (w / 2) + '" y="' + (h / 2) + '" text-anchor="middle" fill="var(--muted)" font-size="12">📷 Standby: Unggah/latih foto CNN untuk mengaktifkan kurva pertumbuhan longitudinal (1–42 DAP)</text>';
                 host.innerHTML = '<svg width="100%" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">' + out + '</svg>';
                 return;
             }
 
-            out += '<rect x="' + m.l + '" y="' + Y(15) + '" width="' + iw + '" height="' + (Y(0) - Y(15)) + '" fill="#a3e635" fill-opacity="0.05"/>';
-            out += '<rect x="' + m.l + '" y="' + Y(65) + '" width="' + iw + '" height="' + (Y(15) - Y(65)) + '" fill="#38bdf8" fill-opacity="0.05"/>';
-            out += '<rect x="' + m.l + '" y="' + Y(85) + '" width="' + iw + '" height="' + (Y(65) - Y(85)) + '" fill="#facc15" fill-opacity="0.05"/>';
-            out += '<rect x="' + m.l + '" y="' + Y(100) + '" width="' + iw + '" height="' + (Y(85) - Y(100)) + '" fill="#22c55e" fill-opacity="0.05"/>';
+            var seq = (dailyForecastRows && dailyForecastRows.length) ? dailyForecastRows : computeDailyForecastRows();
+            var seqMap = {};
+            seq.forEach(function (rw) { seqMap[rw.dap] = rw.pct; });
 
             var pts = [];
-            for (var d = 0; d <= totalDays; d++) {
-                var pv = d === eff.day ? eff.pct : Math.min(100, (d / totalDays) * 100);
-                pts.push({ d: d, pct: pv });
+            for (var d = 1; d <= totalDays; d++) {
+                var pv;
+                if (d === eff.day) {
+                    pv = eff.pct;
+                } else if (seqMap[d] !== undefined) {
+                    pv = seqMap[d];
+                } else if (d < eff.day) {
+                    pv = Math.max(2, (d / Math.max(1, eff.day)) * eff.pct);
+                } else {
+                    var remDays = Math.max(1, totalDays - eff.day);
+                    var ratio = (d - eff.day) / remDays;
+                    pv = eff.pct + (100 - eff.pct) * ratio;
+                }
+                pts.push({ d: d, pct: Math.min(100, Math.max(0, pv)) });
             }
+
             var histPts = pts.filter(function (p) { return p.d <= eff.day; });
             var futPts = pts.filter(function (p) { return p.d >= eff.day; });
 
@@ -700,25 +795,32 @@
                 out += '<path d="' + fd + '" fill="none" stroke="#facc15" stroke-width="2" stroke-dasharray="5 3" stroke-linecap="round"/>';
             }
 
+            // Highlight T+1 .. T+4 forward points on the curve
+            seq.forEach(function (rw) {
+                var fx = X(rw.dap), fy = Y(rw.pct);
+                out += '<circle cx="' + fx.toFixed(1) + '" cy="' + fy.toFixed(1) + '" r="4" fill="' + rw.badgeColor + '" stroke="#07110d" stroke-width="1"/>';
+            });
+
             var cx = X(eff.day), cy = Y(eff.pct);
             out += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="7" fill="#38bdf8" fill-opacity="0.28"/>';
             out += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="4" fill="#38bdf8"/>';
-            out += '<text x="' + Math.min(w - 140, cx + 8).toFixed(1) + '" y="' + (m.t + 14) + '" fill="#38bdf8" font-size="11" font-weight="600">Hari ke-' + eff.day + ' (' + eff.stage.name + ' · ' + Math.round(eff.pct) + '%)</text>';
+            out += '<text x="' + Math.min(w - 175, Math.max(m.l + 4, cx + 8)).toFixed(1) + '" y="' + (m.t + 12) + '" fill="#38bdf8" font-size="11" font-weight="600">DAP ' + eff.day + ' (' + Math.round(eff.pct) + '% · Sinkron CNN)</text>';
 
             host.innerHTML = '<svg width="100%" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">' + out + '</svg>';
         }
 
-        function openDetailModal(phaseNum) {
+        function openDetailModal(stepNum) {
             var modal = $('#lstmDetailModalBackdrop');
             if (!modal) return;
-            var list = phaseCardsData.length ? phaseCardsData : computeFourPhaseCards();
-            var d = list[phaseNum - 1] || list[0];
+            var list = forwardCardsData.length ? forwardCardsData : computeFourDayCards();
+            var d = list[stepNum - 1] || list[0];
+            if (!d) return;
 
-            if ($('#lstmModalDayTitle')) $('#lstmModalDayTitle').textContent = 'Detail Fase ' + d.day + ': ' + d.phaseName + ' (' + d.hstRange + ')';
+            if ($('#lstmModalDayTitle')) $('#lstmModalDayTitle').textContent = 'Detail Prediksi ' + d.titleLabel + ' (' + d.offsetLabel + ' · ' + d.dateStr + ')';
             if ($('#lstmModalDaySub')) $('#lstmModalDaySub').textContent = d.recom;
             if ($('#lstmMdlIcon')) $('#lstmMdlIcon').innerHTML = d.svgIcon;
             if ($('#lstmMdlStageBadge')) {
-                $('#lstmMdlStageBadge').textContent = d.phaseName;
+                $('#lstmMdlStageBadge').textContent = d.stageName;
                 $('#lstmMdlStageBadge').style.background = d.badgeBg;
                 $('#lstmMdlStageBadge').style.color = d.badgeColor;
             }
@@ -726,7 +828,7 @@
                 $('#lstmMdlPct').textContent = d.pct + '% (' + d.statusPill + ')';
                 $('#lstmMdlPct').style.color = d.badgeColor;
             }
-            if ($('#lstmMdlDate')) $('#lstmMdlDate').textContent = 'Rentang Siklus: ' + d.hstRange;
+            if ($('#lstmMdlDate')) $('#lstmMdlDate').textContent = 'Tanggal Prediksi: ' + d.dateStr + ' (DAP ke-' + d.dap + ')';
             if ($('#lstmMdlSoil')) $('#lstmMdlSoil').textContent = d.soil + ' %';
             if ($('#lstmMdlTemp')) $('#lstmMdlTemp').textContent = d.temp + ' °C';
             if ($('#lstmMdlHum'))  $('#lstmMdlHum').textContent  = d.hum + ' %';
@@ -734,16 +836,19 @@
 
             currentModalDay = d.day;
             var mdlImg = $('#lstmMdlLeafImg'), mdlPh = $('#lstmMdlLeafPlaceholder');
-            var imgSrc = cardImages[d.day] || (cnnTimeline.slots && cnnTimeline.slots[d.day] && cnnTimeline.slots[d.day].img);
-            if ($('#lstmMdlLeafDayBadge')) $('#lstmMdlLeafDayBadge').textContent = 'Fase ' + d.day;
-            if (imgSrc) {
+            var imgSrc = cardImages[d.day]
+                || (cnnTimeline.slots && cnnTimeline.slots[d.day] && cnnTimeline.slots[d.day].img)
+                || cnnTimeline.lastImgDataUrl
+                || '';
+            if ($('#lstmMdlLeafDayBadge')) $('#lstmMdlLeafDayBadge').textContent = d.offsetLabel;
+            if (imgSrc && !d.standby) {
                 if (mdlImg) { mdlImg.src = imgSrc; mdlImg.style.display = 'block'; }
                 if (mdlPh) mdlPh.style.display = 'none';
-                if ($('#lstmMdlLeafStatus')) $('#lstmMdlLeafStatus').textContent = 'Citra fase ' + d.phaseName + ' tersimpan.';
+                if ($('#lstmMdlLeafStatus')) $('#lstmMdlLeafStatus').textContent = 'Citra prediksi ' + d.offsetLabel + ' tersimpan.';
             } else {
                 if (mdlImg) mdlImg.style.display = 'none';
                 if (mdlPh) mdlPh.style.display = 'flex';
-                if ($('#lstmMdlLeafStatus')) $('#lstmMdlLeafStatus').textContent = 'Belum ada citra khusus untuk fase ' + d.phaseName + '.';
+                if ($('#lstmMdlLeafStatus')) $('#lstmMdlLeafStatus').textContent = 'Belum ada citra khusus untuk prediksi ' + d.offsetLabel + '.';
             }
 
             modal.hidden = false;
@@ -756,32 +861,50 @@
 
         function render() {
             updateAgeDisplay();
-            var list = computeFourPhaseCards();
-            renderFourPhaseCards(list);
+            renderDateSelectorBar();
+            var list = computeFourDayCards();
+            renderCounters(list);
+            renderFourDayCards(list);
             renderSummaryTable();
             renderLongChart();
         }
 
+        function shiftInputDate(delta) {
+            var nextInfo = addDaysIso(cnnTimeline.inputDate || todayIsoLocal(), delta);
+            cnnTimeline.inputDate = nextInfo.iso;
+            cnnTimeline.clearedByUser = false;
+            saveLSTMCardData();
+            render();
+        }
+
         function setupBindings() {
             var harvestInput = $('#lstmHarvestDay');
-            if (harvestInput) harvestInput.value = harvestDay;
+            if (harvestInput) {
+                harvestInput.min = String(DAP_MIN);
+                harvestInput.max = String(DAP_MAX);
+                harvestInput.value = String(clampDap(harvestDay));
+            }
 
             if ($('#lstmSaveHarvest')) {
                 $('#lstmSaveHarvest').addEventListener('click', function () {
                     var val = harvestInput ? Number(harvestInput.value) : HARVEST_TARGET_DEFAULT;
-                    if (!val || val < 20 || val > 60) { core.toast('Masukkan target panen antara 20–60 hari.'); return; }
-                    harvestDay = val;
+                    if (!val || val < DAP_MIN || val > DAP_MAX) {
+                        core.toast('Batas siklus DAP adalah Hari 1 hingga 42.');
+                        return;
+                    }
+                    harvestDay = clampDap(val);
+                    if (harvestInput) harvestInput.value = String(harvestDay);
                     if (cnnTimeline.sliderDay > harvestDay) cnnTimeline.sliderDay = harvestDay;
                     saveLSTMState();
                     saveLSTMCardData();
-                    core.toast('Target panen selada disimpan: ' + harvestDay + ' HST');
+                    core.toast('Target siklus DAP disimpan: ' + harvestDay + ' hari (maks. 42 DAP).');
                     render();
                 });
             }
 
             if ($('#lstmDaySlider')) {
                 $('#lstmDaySlider').addEventListener('input', function () {
-                    cnnTimeline.sliderDay = Number(this.value) || 1;
+                    cnnTimeline.sliderDay = clampDap(this.value);
                     cnnTimeline.sliderActive = true;
                     cnnTimeline.clearedByUser = false;
                     saveLSTMCardData();
@@ -789,46 +912,76 @@
                 });
             }
 
-            function clearAllPhaseCards(msg) {
+            if ($('#btnLstmDatePrev')) {
+                $('#btnLstmDatePrev').addEventListener('click', function () { shiftInputDate(-1); });
+            }
+            if ($('#btnLstmDateNext')) {
+                $('#btnLstmDateNext').addEventListener('click', function () { shiftInputDate(1); });
+            }
+            if ($('#lstmInputDate')) {
+                $('#lstmInputDate').addEventListener('change', function () {
+                    if (!this.value) return;
+                    cnnTimeline.inputDate = this.value;
+                    cnnTimeline.clearedByUser = false;
+                    saveLSTMCardData();
+                    render();
+                });
+            }
+            if ($('#lstmDateQuickTabs')) {
+                $('#lstmDateQuickTabs').addEventListener('click', function (e) {
+                    var btn = e.target.closest('[data-lstm-date]');
+                    if (!btn) return;
+                    var iso = btn.getAttribute('data-lstm-date');
+                    if (!iso) return;
+                    cnnTimeline.inputDate = iso;
+                    cnnTimeline.clearedByUser = false;
+                    saveLSTMCardData();
+                    render();
+                });
+            }
+
+            function clearAllCards(msg) {
                 cnnTimeline = {
                     startTs: null,
-                    sliderDay: DEFAULT_BIBIT_DAY,
+                    inputDate: todayIsoLocal(),
+                    sliderDay: DEFAULT_DAP,
                     sliderActive: false,
-                    activePhase: 0,
                     activePct: 0,
+                    lastImgDataUrl: '',
                     slots: { 1: null, 2: null, 3: null, 4: null },
                     deletedSlots: {},
+                    deletedForecastSteps: {},
                     dailyForecast: [],
                     clearedByUser: true
                 };
                 cardImages = { 1: null, 2: null, 3: null, 4: null };
                 saveLSTMCardData();
                 render();
-                core.toast(msg || 'Semua kartu prediksi LSTM dihapus (Standby Hari 11).');
+                core.toast(msg || 'Semua kartu prediksi 4 hari LSTM dihapus (Standby).');
             }
 
-            function deletePhaseCard(phaseNum) {
-                var p = Math.max(1, Math.min(4, Number(phaseNum) || 1));
+            function deleteForwardCard(stepNum) {
+                var p = Math.max(1, Math.min(4, Number(stepNum) || 1));
                 if (!cnnTimeline.slots) cnnTimeline.slots = { 1: null, 2: null, 3: null, 4: null };
                 if (!cnnTimeline.deletedSlots) cnnTimeline.deletedSlots = {};
                 cnnTimeline.slots[p] = null;
                 cnnTimeline.deletedSlots[p] = true;
                 cardImages[p] = null;
                 var allDeleted = [1, 2, 3, 4].every(function (k) {
-                    return cnnTimeline.deletedSlots[k] || !cnnTimeline.slots[k];
+                    return cnnTimeline.deletedSlots[k];
                 });
                 if (allDeleted) {
-                    clearAllPhaseCards('Semua kartu fase LSTM telah dihapus.');
+                    clearAllCards('Semua kartu prediksi T+1 s.d. T+4 telah dihapus.');
                     return;
                 }
                 saveLSTMCardData();
                 render();
-                core.toast('Data kartu Fase ' + p + ' (' + PHASE_DEFS[p - 1].name + ') dihapus.');
+                core.toast('Data kartu prediksi T+' + p + ' dihapus.');
             }
 
             if ($('#btnLstmClearAllDays')) {
                 $('#btnLstmClearAllDays').addEventListener('click', function () {
-                    clearAllPhaseCards('Semua kartu tahapan LSTM berhasil dihapus.');
+                    clearAllCards('Semua kartu prediksi LSTM berhasil dihapus.');
                 });
             }
 
@@ -849,10 +1002,13 @@
             }
             if ($('#lstmTableRefresh')) {
                 $('#lstmTableRefresh').addEventListener('click', function () {
-                    if (cnnTimeline) cnnTimeline.deletedForecastSteps = {};
+                    if (cnnTimeline) {
+                        cnnTimeline.deletedForecastSteps = {};
+                        cnnTimeline.deletedSlots = {};
+                    }
                     saveLSTMCardData();
                     render();
-                    core.toast('Tabel prediksi LSTM 4 hari diperbarui.');
+                    core.toast('Tabel & kartu prediksi 4 hari ke depan diperbarui.');
                 });
             }
             if ($('#lstmTableBody')) {
@@ -865,7 +1021,7 @@
                     cnnTimeline.deletedForecastSteps[step] = true;
                     saveLSTMCardData();
                     renderSummaryTable();
-                    core.toast('1 baris prediksi LSTM (Hari +' + step + ') dihapus.');
+                    core.toast('1 baris prediksi LSTM (T+' + step + ') dihapus.');
                 });
             }
 
@@ -893,7 +1049,7 @@
                 var btnDel = e.target.closest('.btn-card-delete');
                 if (btnDel) {
                     e.preventDefault(); e.stopPropagation();
-                    deletePhaseCard(Number(btnDel.dataset.day) || 1);
+                    deleteForwardCard(Number(btnDel.dataset.day) || 1);
                 }
             });
 
@@ -911,7 +1067,7 @@
                         }
                         saveLSTMCardData();
                         render();
-                        core.toast('Foto fase ' + PHASE_DEFS[day - 1].name + ' berhasil diperbarui.');
+                        core.toast('Foto prediksi T+' + day + ' berhasil diperbarui.');
                     };
                     reader.readAsDataURL(file);
                     this.value = '';
@@ -931,14 +1087,11 @@
             id: 'lstm',
             o: 40,
             name: 'LSTM',
-            sub: 'Prediksi kematangan tanaman',
+            sub: 'Prediksi 4 hari & kurva DAP',
             ic: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/>',
             init: function () {
                 loadLSTMState();
-                harvestDay = (core.settings && core.settings().harvestDay) || HARVEST_TARGET_DEFAULT;
-                if (!cnnTimeline.sliderActive && core.calcHst) {
-                    cnnTimeline.sliderDay = Math.max(DEFAULT_BIBIT_DAY, core.calcHst(Date.now()));
-                }
+                harvestDay = clampDap((core.settings && core.settings().harvestDay) || HARVEST_TARGET_DEFAULT);
                 setupBindings();
                 window.addEventListener('selada-cnn-updated', function (ev) {
                     ingestCnnToTimeline(ev && ev.detail);
@@ -946,17 +1099,11 @@
             },
             enter: function () {
                 loadLSTMState();
-                harvestDay = (core.settings && core.settings().harvestDay) || HARVEST_TARGET_DEFAULT;
-                if (!cnnTimeline.sliderActive && core.calcHst) {
-                    cnnTimeline.sliderDay = Math.max(DEFAULT_BIBIT_DAY, core.calcHst(Date.now()));
-                }
+                harvestDay = clampDap((core.settings && core.settings().harvestDay) || HARVEST_TARGET_DEFAULT);
                 render();
             },
             render: function () {
-                harvestDay = (core.settings && core.settings().harvestDay) || HARVEST_TARGET_DEFAULT;
-                if (!cnnTimeline.sliderActive && core.calcHst) {
-                    cnnTimeline.sliderDay = Math.max(DEFAULT_BIBIT_DAY, core.calcHst(Date.now()));
-                }
+                harvestDay = clampDap((core.settings && core.settings().harvestDay) || HARVEST_TARGET_DEFAULT);
                 render();
             },
             leave: function () {
