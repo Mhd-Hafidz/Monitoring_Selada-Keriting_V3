@@ -8,7 +8,7 @@
     var DEF = {
         firebase: 'https://smart-farming-selada-default-rtdb.asia-southeast1.firebasedatabase.app/kelompok2.json',
         poll: 2000, fetchN: 60, unit: 'C', clock: '24', theme: 'system',
-        ver: 3, dry: 65, wet: 78, camIp: '', portalIp: '192.168.4.2', autoCam: true, autoSync: true,
+        ver: 3, dry: 65, wet: 78, camIp: '', portalIp: '192.168.4.2', autoCam: true, autoSync: false,
         reportEmail: 'yahyailham897@gmail.com', reportEmail2: 'mhdhafidz36998@gmail.com', reportEmail3: 'jaudahdariah86@gmail.com',
         plantDate: '2026-11-21', plantLocked: true, plantMigrated12: true, harvestDay: 42,
         rules: { dry: { on: true }, wet: { on: true }, tmax: { on: true, v: 32 }, tmin: { on: true, v: 15 }, hmin: { on: true, v: 60 }, off: { on: true, v: 15 } }
@@ -378,7 +378,7 @@
             cnnStoredPhotos: storedPhotos || [],
             lstmCardImages: safeJsonGet('selada_lstm_card_images'),
             lstmCardWidths: safeJsonGet('selada_lstm_card_widths'),
-            lstmTimeline: safeJsonGet('selada_lstm_cnn_timeline_v1'),
+            lstmTimeline: safeJsonGet('selada_lstm_cnn_timeline_v2') || safeJsonGet('selada_lstm_cnn_timeline_v1'),
             cnnLogs: safeJsonGet('selada_cnn_posneg_log_v1'),
             histTail: hist.slice(-120)
         };
@@ -595,7 +595,8 @@
             safeJsonSet('selada_lstm_card_widths', bk.lstmCardWidths);
             changed = true;
         }
-        if (bk.lstmTimeline && (!safeJsonGet('selada_lstm_cnn_timeline_v1') || forceOverwrite)) {
+        if (bk.lstmTimeline && (!safeJsonGet('selada_lstm_cnn_timeline_v2') || forceOverwrite)) {
+            safeJsonSet('selada_lstm_cnn_timeline_v2', bk.lstmTimeline);
             safeJsonSet('selada_lstm_cnn_timeline_v1', bk.lstmTimeline);
             changed = true;
         }
@@ -670,7 +671,7 @@
             if (v === '0' || v === 'false') return false;
             if (v === '1' || v === 'true') return true;
         } catch (e) { }
-        return S.autoSync !== false;
+        return S.autoSync === true;
     }
 
     function saveAutoSyncLocal(flag) {
@@ -1736,26 +1737,70 @@
         }
     }
 
+    /* ================= Kalender Desember 26 Hari Kerja (Tanpa Minggu: 6, 13, 20, 27) ================= */
+    var DEC_CAL_DATES = (function () {
+        var excluded = { 6: true, 13: true, 20: true, 27: true };
+        var arr = [];
+        for (var d = 2; d <= 31; d++) {
+            if (excluded[d]) continue;
+            arr.push('2026-12-' + String(d).padStart(2, '0'));
+        }
+        return arr; // tepat 26 hari kerja di bulan Desember 2026
+    })();
+
+    window.SeladaDecCalendar = {
+        EXCLUDED_SUNDAYS: [6, 13, 20, 27],
+        getDates: function () { return DEC_CAL_DATES.slice(); },
+        isValidDate: function (iso) { return DEC_CAL_DATES.indexOf(String(iso || '')) >= 0; },
+        nearestValidDate: function (iso) {
+            var s = String(iso || '');
+            if (DEC_CAL_DATES.indexOf(s) >= 0) return s;
+            for (var i = 0; i < DEC_CAL_DATES.length; i++) {
+                if (DEC_CAL_DATES[i] >= s) return DEC_CAL_DATES[i];
+            }
+            return DEC_CAL_DATES[DEC_CAL_DATES.length - 1];
+        },
+        shiftValidDate: function (iso, delta) {
+            var cur = this.nearestValidDate(iso);
+            var idx = DEC_CAL_DATES.indexOf(cur);
+            if (idx < 0) idx = 0;
+            var nextIdx = Math.max(0, Math.min(DEC_CAL_DATES.length - 1, idx + (Number(delta) || 0)));
+            return DEC_CAL_DATES[nextIdx];
+        },
+        fromTimestamp: function (tsMs) {
+            var rawIso = fmtTimestamp(tsMs || Date.now()).slice(0, 10);
+            return this.nearestValidDate(rawIso);
+        },
+        formatShort: function (iso) {
+            var m = /^\d{4}-12-(\d{2})$/.exec(String(iso || ''));
+            return m ? (Number(m[1]) + ' Des') : String(iso || '—');
+        },
+        formatFull: function (iso) {
+            var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+            if (!m) return String(iso || '—');
+            var dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+            return dt.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+        }
+    };
+
     /* ================= Render Dashboard ================= */
     var dbSeries = 'tanah';
     var CLOUD_DEC_YEAR = 2026;
-    var CLOUD_DEC_MIN_DAY = 2;
-    var CLOUD_DEC_MAX_DAY = 26;
     var CLOUD_DATE_KEY = 'selada_cloud_selected_date_v1';
+    var CLOUD_DATE_PAGE_SIZE = 7;
+    var CLOUD_ROW_PAGE_SIZE = 10;
+    var cloudDatePage = 0;
+    var cloudRowPage = 0;
     var selectedCloudDate = (function () {
         try {
             var saved = localStorage.getItem(CLOUD_DATE_KEY);
-            if (/^2026-12-(0[2-9]|1\d|2[0-6])$/.test(saved || '')) return saved;
+            if (window.SeladaDecCalendar.isValidDate(saved)) return saved;
         } catch (e) { }
         return '';
     })();
 
     function getDecDateRangeList() {
-        var list = [];
-        for (var d = CLOUD_DEC_MIN_DAY; d <= CLOUD_DEC_MAX_DAY; d++) {
-            list.push('2026-12-' + String(d).padStart(2, '0'));
-        }
-        return list;
+        return window.SeladaDecCalendar.getDates();
     }
 
     function rowDateKeyWib(row) {
@@ -1765,18 +1810,18 @@
     }
 
     function isWithinCloudDecRange(dateStr) {
-        return /^2026-12-(0[2-9]|1\d|2[0-6])$/.test(String(dateStr || ''));
+        return window.SeladaDecCalendar.isValidDate(dateStr);
     }
 
     function fmtDecShort(dateStr) {
-        var m = /^\d{4}-12-(\d{2})$/.exec(String(dateStr || ''));
-        return m ? (Number(m[1]) + ' Des') : String(dateStr || '—');
+        return window.SeladaDecCalendar.formatShort(dateStr);
     }
 
     function ensureSelectedCloudDate(groupedByDate) {
         var validDates = getDecDateRangeList();
         if (isWithinCloudDecRange(selectedCloudDate)) {
             if (groupedByDate[selectedCloudDate] && groupedByDate[selectedCloudDate].length) return selectedCloudDate;
+            return selectedCloudDate;
         }
         for (var i = validDates.length - 1; i >= 0; i--) {
             if (groupedByDate[validDates[i]] && groupedByDate[validDates[i]].length) {
@@ -1785,21 +1830,27 @@
             }
         }
         var todayKey = fmtTimestamp(Date.now()).slice(0, 10);
-        if (isWithinCloudDecRange(todayKey)) {
-            selectedCloudDate = todayKey;
-            return selectedCloudDate;
-        }
-        selectedCloudDate = validDates[0];
+        selectedCloudDate = window.SeladaDecCalendar.nearestValidDate(todayKey);
         return selectedCloudDate;
     }
 
     function renderCloudDateTabs(groupedByDate, activeDate) {
         var host = $('#cloudDateTabs');
         var infoEl = $('#cloudDateFilterInfo');
+        var pageLbl = $('#cloudDatePageLabel');
+        var prevBtn = $('#btnCloudDatePrevPage');
+        var nextBtn = $('#btnCloudDateNextPage');
         if (!host) return;
         var validDates = getDecDateRangeList();
+        var totalPages = Math.max(1, Math.ceil(validDates.length / CLOUD_DATE_PAGE_SIZE));
+        if (cloudDatePage < 0) cloudDatePage = 0;
+        if (cloudDatePage >= totalPages) cloudDatePage = totalPages - 1;
+
+        var start = cloudDatePage * CLOUD_DATE_PAGE_SIZE;
+        var pageDates = validDates.slice(start, start + CLOUD_DATE_PAGE_SIZE);
+
         var html = '';
-        validDates.forEach(function (dk) {
+        pageDates.forEach(function (dk) {
             var cnt = (groupedByDate[dk] && groupedByDate[dk].length) || 0;
             var isAct = dk === activeDate;
             var dayNum = Number(dk.slice(-2));
@@ -1814,6 +1865,9 @@
             var activeCnt = (groupedByDate[activeDate] && groupedByDate[activeDate].length) || 0;
             infoEl.textContent = 'Tanggal ' + fmtDecShort(activeDate) + ' 2026 · ' + activeCnt + ' data';
         }
+        if (pageLbl) pageLbl.textContent = (cloudDatePage + 1) + '/' + totalPages;
+        if (prevBtn) prevBtn.disabled = cloudDatePage <= 0;
+        if (nextBtn) nextBtn.disabled = cloudDatePage >= totalPages - 1;
     }
 
     function renderCloudHistoryChart(rowsForDate, activeDate) {
@@ -1920,9 +1974,10 @@
         var tbody = $('#cloudCapturedBody');
         if (!tbody) return;
 
-        // Kelompokkan seluruh data berdasarkan tanggal (strictly 2 s.d. 26 Desember 2026)
+        // Kelompokkan seluruh data berdasarkan tanggal (26 Hari Kerja Desember 2026, tanpa Minggu 6, 13, 20, 27)
         var groupedByDate = {};
-        getDecDateRangeList().forEach(function (dk) { groupedByDate[dk] = []; });
+        var validDates = getDecDateRangeList();
+        validDates.forEach(function (dk) { groupedByDate[dk] = []; });
         capturedRows.forEach(function (row) {
             var dk = rowDateKeyWib(row);
             if (isWithinCloudDecRange(dk)) {
@@ -1934,9 +1989,21 @@
         });
 
         var activeDate = ensureSelectedCloudDate(groupedByDate);
+        var activeDateIdx = validDates.indexOf(activeDate);
+        if (activeDateIdx >= 0 && !renderPermanentCloudTable._manualDatePage) {
+            cloudDatePage = Math.floor(activeDateIdx / CLOUD_DATE_PAGE_SIZE);
+        }
+        renderPermanentCloudTable._manualDatePage = false;
+
         var ordered = groupedByDate[activeDate] || [];
+        var totalRowPages = Math.max(1, Math.ceil(ordered.length / CLOUD_ROW_PAGE_SIZE));
+        if (cloudRowPage < 0) cloudRowPage = 0;
+        if (cloudRowPage >= totalRowPages) cloudRowPage = totalRowPages - 1;
+        var rowStart = cloudRowPage * CLOUD_ROW_PAGE_SIZE;
+        var pagedRows = ordered.slice(rowStart, rowStart + CLOUD_ROW_PAGE_SIZE);
+
         var topId = ordered.length ? String(ordered[ordered.length - 1].id || ordered[ordered.length - 1].ts || '') : '';
-        var sig = capturedRows.length + '|' + activeDate + '|' + ordered.length + '|' + topId + '|' + S.unit + '|' + S.dry + '|' + S.wet + '|' + S.plantDate + '|' + (S.harvestDay || 42);
+        var sig = capturedRows.length + '|' + activeDate + '|' + cloudDatePage + '|' + cloudRowPage + '|' + ordered.length + '|' + topId + '|' + S.unit + '|' + S.dry + '|' + S.wet + '|' + S.plantDate + '|' + (S.harvestDay || 42);
         if (sig === lastRenderedCloudSig && tbody.children.length > 0 && !pendingCloudScrollBottom) {
             return;
         }
@@ -1946,14 +2013,27 @@
         renderCloudHistoryChart(ordered, activeDate);
         if (capBadge) capBadge.textContent = ordered.length + ' / ' + capturedRows.length + ' Data';
 
+        var rowInfoEl = $('#cloudRowPageInfo');
+        var rowPageLbl = $('#cloudRowPageLabel');
+        var rowPrevBtn = $('#btnCloudRowPrev');
+        var rowNextBtn = $('#btnCloudRowNext');
+        if (rowInfoEl) {
+            rowInfoEl.textContent = ordered.length
+                ? ('Menampilkan ' + (rowStart + 1) + '–' + (rowStart + pagedRows.length) + ' dari ' + ordered.length + ' data (' + fmtDecShort(activeDate) + ')')
+                : ('Menampilkan 0 data (' + fmtDecShort(activeDate) + ')');
+        }
+        if (rowPageLbl) rowPageLbl.textContent = 'Hal ' + (cloudRowPage + 1) + '/' + totalRowPages;
+        if (rowPrevBtn) rowPrevBtn.disabled = cloudRowPage <= 0;
+        if (rowNextBtn) rowNextBtn.disabled = cloudRowPage >= totalRowPages - 1;
+
         if (!ordered.length) {
             tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--muted);font-size:12.5px">' +
-                'Belum ada data tersimpan pada tanggal <b>' + escHtml(fmtDecShort(activeDate)) + ' 2026</b>. Pilih tanggal lain (2&ndash;26 Des) atau klik <b>"Ambil Sekarang"</b>.</td></tr>';
+                'Belum ada data tersimpan pada tanggal <b>' + escHtml(fmtDecShort(activeDate)) + ' 2026</b>. Pilih tanggal lain (26 Hari Kerja Des) atau klik <b>"Ambil Sekarang"</b>.</td></tr>';
             return;
         }
 
         var html = '';
-        ordered.forEach(function (row, i) {
+        pagedRows.forEach(function (row, i) {
             var rz = zone(row.tanah);
             var pBadge = row.pump ? '<span class="pill" style="--z:var(--dry)">Menyala</span>' : '<span class="pill" style="--z:var(--ok)">Mati</span>';
             var ts = row.ts || fmtTimestamp(row.t);
@@ -1961,7 +2041,7 @@
             var calcH = calcHst(row.t);
             var hstVal = (Number(row.hst) > 0 && !(Number(row.hst) <= 10 && calcH >= 11)) ? Number(row.hst) : calcH;
             var stg = stageForHst(hstVal);
-            var rowNo = i + 1;
+            var rowNo = rowStart + i + 1;
             var isFresh = lastHighlightedRowId && String(row.id) === String(lastHighlightedRowId);
 
             var cycleChip = '';
@@ -2888,7 +2968,45 @@
                 var dk = tab.getAttribute('data-cloud-date');
                 if (!isWithinCloudDecRange(dk)) return;
                 selectedCloudDate = dk;
+                cloudRowPage = 0;
                 try { localStorage.setItem(CLOUD_DATE_KEY, dk); } catch (err) { }
+                lastRenderedCloudSig = '';
+                renderPermanentCloudTable();
+            });
+        }
+        if ($('#btnCloudDatePrevPage')) {
+            $('#btnCloudDatePrevPage').addEventListener('click', function () {
+                if (cloudDatePage > 0) {
+                    cloudDatePage--;
+                    renderPermanentCloudTable._manualDatePage = true;
+                    lastRenderedCloudSig = '';
+                    renderPermanentCloudTable();
+                }
+            });
+        }
+        if ($('#btnCloudDateNextPage')) {
+            $('#btnCloudDateNextPage').addEventListener('click', function () {
+                var totalP = Math.max(1, Math.ceil(getDecDateRangeList().length / CLOUD_DATE_PAGE_SIZE));
+                if (cloudDatePage < totalP - 1) {
+                    cloudDatePage++;
+                    renderPermanentCloudTable._manualDatePage = true;
+                    lastRenderedCloudSig = '';
+                    renderPermanentCloudTable();
+                }
+            });
+        }
+        if ($('#btnCloudRowPrev')) {
+            $('#btnCloudRowPrev').addEventListener('click', function () {
+                if (cloudRowPage > 0) {
+                    cloudRowPage--;
+                    lastRenderedCloudSig = '';
+                    renderPermanentCloudTable();
+                }
+            });
+        }
+        if ($('#btnCloudRowNext')) {
+            $('#btnCloudRowNext').addEventListener('click', function () {
+                cloudRowPage++;
                 lastRenderedCloudSig = '';
                 renderPermanentCloudTable();
             });
@@ -3320,6 +3438,275 @@
         }
     });
 
+    /* ================= Multi-Device Live Sync, Background Worker & Tim Pengembang ================= */
+    var DEVICE_SESSION_ID = (function () {
+        var k = 'selada_device_session_id';
+        try {
+            var ex = sessionStorage.getItem(k);
+            if (ex) return ex;
+            var id = 'dev_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36).slice(-4);
+            sessionStorage.setItem(k, id);
+            return id;
+        } catch (e) {
+            return 'dev_' + Math.random().toString(36).slice(2, 10);
+        }
+    })();
+
+    function detectDeviceLabel() {
+        var ua = navigator.userAgent || '';
+        var os = /Android/i.test(ua) ? 'Android' : (/iPhone|iPad/i.test(ua) ? 'iOS' : (/Windows/i.test(ua) ? 'Windows' : (/Mac/i.test(ua) ? 'macOS' : 'Linux')));
+        var br = /Edg/i.test(ua) ? 'Edge' : (/Chrome/i.test(ua) ? 'Chrome' : (/Firefox/i.test(ua) ? 'Firefox' : (/Safari/i.test(ua) ? 'Safari' : 'Browser')));
+        return br + ' · ' + os;
+    }
+
+    function presenceCloudUrl(devId) {
+        var base = fbBaseUrl().replace(/\/$/, '');
+        return devId ? (base + '/kelompok6_presence/' + encodeURIComponent(devId) + '.json') : (base + '/kelompok6_presence.json');
+    }
+
+    function renderActiveDevicesUI(devices) {
+        var arr = Array.isArray(devices) && devices.length ? devices : [{
+            deviceId: DEVICE_SESSION_ID,
+            label: detectDeviceLabel(),
+            page: page || 'dashboard',
+            lastSeenWib: fmtTimestamp(Date.now()).slice(11, 19)
+        }];
+        var cnt = arr.length;
+        if ($('#activeDevicesCount')) $('#activeDevicesCount').textContent = cnt + ' Perangkat Aktif';
+        if ($('#activeDevicesPanelBadge')) $('#activeDevicesPanelBadge').textContent = cnt + ' Perangkat Aktif';
+        var listEl = $('#activeDevicesList');
+        if (!listEl) return;
+        listEl.innerHTML = arr.map(function (d) {
+            var isMe = d.deviceId === DEVICE_SESSION_ID;
+            return '<div class="active-device-chip' + (isMe ? ' is-self' : '') + '">' +
+                '<span class="adp-dot"></span>' +
+                '<div class="adc-info">' +
+                    '<b>' + escHtml(d.label || 'Perangkat Web') + (isMe ? ' (Perangkat Ini)' : '') + '</b>' +
+                    '<small>Halaman: ' + escHtml(d.page || 'dashboard') + ' · Aktif: ' + escHtml(d.lastSeenWib || 'Baru saja') + ' WIB</small>' +
+                '</div>' +
+            '</div>';
+        }).join('');
+    }
+
+    var lastPresenceAt = 0;
+    var lastLiveSyncAt = 0;
+    var lastLiveSyncAppliedAt = 0;
+
+    async function sendDeviceHeartbeat() {
+        var now = Date.now();
+        lastPresenceAt = now;
+        var payload = {
+            deviceId: DEVICE_SESSION_ID,
+            label: detectDeviceLabel(),
+            page: page || 'dashboard',
+            lastSeenMs: now,
+            lastSeenWib: fmtTimestamp(now).slice(11, 19)
+        };
+        var devices = null;
+        if (cam.proxyOk !== false) {
+            try {
+                var res = await fetch(camApiBase() + '/api/devices/heartbeat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                    cache: 'no-store'
+                });
+                if (res.ok) {
+                    var j = await res.json();
+                    if (j && Array.isArray(j.devices)) devices = j.devices;
+                }
+            } catch (e) { }
+        }
+        try {
+            await fetch(presenceCloudUrl(DEVICE_SESSION_ID), {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+                keepalive: true
+            });
+            if (!devices) {
+                var fbRes = await fetch(presenceCloudUrl(), { cache: 'no-store' });
+                if (fbRes.ok) {
+                    var fbObj = await fbRes.json();
+                    if (fbObj && typeof fbObj === 'object') {
+                        devices = Object.keys(fbObj).map(function (k) { return fbObj[k]; }).filter(function (d) {
+                            return d && (now - (Number(d.lastSeenMs) || 0)) <= 45000;
+                        });
+                    }
+                }
+            }
+        } catch (e) { }
+        renderActiveDevicesUI(devices);
+    }
+
+    async function syncLiveStateAcrossDevices() {
+        lastLiveSyncAt = Date.now();
+        var latestBk = null;
+        if (cam.proxyOk !== false) {
+            try {
+                var res = await fetch(camApiBase() + '/api/backup', { cache: 'no-store' });
+                if (res.ok) {
+                    var j = await res.json();
+                    if (j && j.backup) latestBk = j.backup;
+                }
+            } catch (e) { }
+        }
+        try {
+            var fbRes = await fetch(backupCloudUrl(), { cache: 'no-store' });
+            if (fbRes.ok) {
+                var fj = await fbRes.json();
+                if (fj && typeof fj === 'object') {
+                    if (!latestBk || (Number(fj.savedAt) || 0) > (Number(latestBk.savedAt) || 0)) {
+                        latestBk = fj;
+                    }
+                }
+            }
+        } catch (e) { }
+
+        if (latestBk && Number(latestBk.savedAt || 0) > lastLiveSyncAppliedAt && Number(latestBk.savedAt || 0) > Number(lastBkAt || 0)) {
+            lastLiveSyncAppliedAt = Number(latestBk.savedAt);
+            applyRestoredBackup(latestBk, true);
+            if (Array.isArray(latestBk.capturedRows) && latestBk.capturedRows.length) {
+                renderPermanentCloudTable();
+            }
+        }
+    }
+
+    var bgWorker = null;
+    function initBackgroundWorker() {
+        if (bgWorker) return;
+        try {
+            var workerCode = 'setInterval(function(){postMessage({type:"tick",now:Date.now()});},1000);';
+            var blob = new Blob([workerCode], { type: 'application/javascript' });
+            var url = URL.createObjectURL(blob);
+            bgWorker = new Worker(url);
+            bgWorker.onmessage = function (ev) {
+                var now = (ev && ev.data && ev.data.now) || Date.now();
+                if (autoSync.enabled) {
+                    updateAutoSyncStatusUI();
+                    if (autoSync.started && !autoSync.busy && autoSync.nextSyncAt > 0 && now >= autoSync.nextSyncAt) {
+                        captureNow({ silent: true, manual: false, trigger: 'auto_10m' });
+                    }
+                }
+                if (polling && (now - lastPresenceAt) >= 12000) {
+                    sendDeviceHeartbeat();
+                }
+                if (polling && (now - lastLiveSyncAt) >= 10000) {
+                    syncLiveStateAcrossDevices();
+                }
+            };
+        } catch (e) {
+            setInterval(function () {
+                var now = Date.now();
+                if (polling && (now - lastPresenceAt) >= 12000) sendDeviceHeartbeat();
+                if (polling && (now - lastLiveSyncAt) >= 10000) syncLiveStateAcrossDevices();
+            }, 4000);
+        }
+    }
+
+    /* ================= Tim Pengembang & Info Sistem (Pengaturan Paling Bawah) ================= */
+    var TEAM_KEY = 'selada_team_members_v1';
+    var DEFAULT_TEAM = [
+        { id: 'm1', name: 'Anggota Tim 1', role: 'IoT Hardware & Firebase', photo: '' },
+        { id: 'm2', name: 'Anggota Tim 2', role: 'Computer Vision (CNN)', photo: '' },
+        { id: 'm3', name: 'Anggota Tim 3', role: 'Time-Series AI (LSTM)', photo: '' },
+        { id: 'm4', name: 'Anggota Tim 4', role: 'Web Dashboard & Backend', photo: '' }
+    ];
+    function loadTeamMembers() {
+        var saved = safeJsonGet(TEAM_KEY);
+        if (Array.isArray(saved) && saved.length) return saved;
+        return clone(DEFAULT_TEAM);
+    }
+    function saveTeamMembers(list) {
+        safeJsonSet(TEAM_KEY, list);
+    }
+    function renderTeamSection() {
+        var grid = $('#teamCardsGrid');
+        if (grid) {
+            var members = loadTeamMembers();
+            grid.innerHTML = members.map(function (m, idx) {
+                var avatar = m.photo
+                    ? '<img src="' + m.photo + '" alt="' + escHtml(m.name) + '">'
+                    : '<span class="team-avatar-ph" aria-hidden="true">👤</span>';
+                return '<div class="team-member-card" data-member-idx="' + idx + '">' +
+                    '<div class="team-avatar-wrap">' + avatar + '</div>' +
+                    '<div class="team-member-meta">' +
+                        '<input type="text" class="team-name-input" data-team-name="' + idx + '" value="' + escHtml(m.name) + '" aria-label="Nama anggota tim ' + (idx + 1) + '">' +
+                        '<span class="team-role-sub">' + escHtml(m.role) + '</span>' +
+                    '</div>' +
+                    '<button type="button" class="btn ghost small team-photo-btn" data-team-photo="' + idx + '">📷 Unggah Foto</button>' +
+                '</div>';
+            }).join('');
+        }
+        if ($('#teamSysServerStatus')) {
+            var srvOk = cam.proxyOk !== false;
+            $('#teamSysServerStatus').textContent = srvOk ? 'Server: Terhubung (Python)' : 'Server: Mode Cloud/Static';
+            $('#teamSysServerStatus').style.setProperty('--z', srvOk ? 'var(--ok)' : 'var(--muted)');
+        }
+        if ($('#teamSysFirebaseStatus')) {
+            $('#teamSysFirebaseStatus').textContent = net ? 'Firebase: Terhubung' : 'Firebase: Standby / Offline';
+            $('#teamSysFirebaseStatus').style.setProperty('--z', net ? 'var(--ok)' : 'var(--dry)');
+        }
+    }
+    function initTeamSection() {
+        renderTeamSection();
+        var grid = $('#teamCardsGrid');
+        var fileInp = $('#teamPhotoFileInput');
+        var activePhotoIdx = 0;
+        if (grid) {
+            grid.addEventListener('change', function (e) {
+                var inp = e.target.closest('[data-team-name]');
+                if (!inp) return;
+                var idx = Number(inp.getAttribute('data-team-name'));
+                var members = loadTeamMembers();
+                if (members[idx]) {
+                    members[idx].name = inp.value.trim() || ('Anggota Tim ' + (idx + 1));
+                    saveTeamMembers(members);
+                    toast('Nama anggota tim disimpan.');
+                }
+            });
+            grid.addEventListener('click', function (e) {
+                var btn = e.target.closest('[data-team-photo]');
+                if (!btn || !fileInp) return;
+                activePhotoIdx = Number(btn.getAttribute('data-team-photo')) || 0;
+                fileInp.click();
+            });
+        }
+        if (fileInp) {
+            fileInp.addEventListener('change', function () {
+                var f = this.files && this.files[0];
+                if (!f) return;
+                var reader = new FileReader();
+                reader.onload = function (ev) {
+                    var members = loadTeamMembers();
+                    if (members[activePhotoIdx]) {
+                        members[activePhotoIdx].photo = ev.target.result;
+                        saveTeamMembers(members);
+                        renderTeamSection();
+                        toast('Foto profil anggota tim berhasil diperbarui.');
+                    }
+                };
+                reader.readAsDataURL(f);
+                this.value = '';
+            });
+        }
+        if ($('#btnResetLocalCache')) {
+            $('#btnResetLocalCache').addEventListener('click', function () {
+                try {
+                    Object.keys(localStorage).forEach(function (k) {
+                        if (k.indexOf('selada') === 0 && k !== 'selada-auth-v2') {
+                            localStorage.removeItem(k);
+                        }
+                    });
+                    toast('Cache lokal browser dibersihkan. Memuat ulang...');
+                    setTimeout(function () { location.reload(); }, 600);
+                } catch (e) { }
+            });
+        }
+    }
+    initTeamSection();
+    initBackgroundWorker();
+
     /* ================= Login ================= */
     var AUTH = { email: 'admin@gmail.com', pass: 'admin123', key: 'selada-auth-v2' };
     var polling = false, fails = 0, lockUntil = 0;
@@ -3346,6 +3733,8 @@
                 .finally(function () {
                     if (autoSync.enabled) startAutoCaptureScheduler();
                     else stopAutoCaptureScheduler();
+                    sendDeviceHeartbeat();
+                    renderTeamSection();
                 });
             poll();
         }

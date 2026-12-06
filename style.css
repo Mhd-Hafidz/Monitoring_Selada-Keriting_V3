@@ -4809,3 +4809,233 @@ label.btn { display: inline-block; cursor: pointer; }
     color: var(--muted);
 }
 
+/* ==== CNN Upload Mode Buttons (Anti-Overflow) & Metadata Chips ==== */
+.cnn-upload-mode-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+}
+.cnn-upload-mode-btn {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+    overflow-wrap: break-word;
+    justify-content: center;
+    font-size: 12px;
+}
+.cnn-upload-mode-btn.is-multi {
+    border-color: rgba(56, 189, 248, 0.55);
+    color: #38bdf8;
+    font-weight: 600;
+}
+.cnn-upload-mode-btn.is-folder {
+    border-color: rgba(34, 197, 94, 0.55);
+    color: #4ade80;
+    font-weight: 600;
+}
+@media (max-width: 560px) {
+    .cnn-upload-mode-bar {
+        grid-template-columns: 1fr;
+    }
+}
+.trained-meta-only {
+    padding: 6px 10px;
+    gap: 10px;
+}
+.trained-meta-only .tpc-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.trained-meta-only .tpc-name {
+    font-size: 12px;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.trained-meta-only .tpc-sub {
+    font-size: 10.5px;
+    color: var(--muted);
+    font-family: var(--f-mono);
+}
+.cnn-formula-compact {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+
+/* ==== LSTM Number Stepper & Select ==== */
+.lstm-number-stepper {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.lstm-number-stepper .stepper-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    font-size: 17px;
+    font-weight: 700;
+    justify-content: center;
+    border-radius: 8px;
+}
+.lstm-number-stepper input[type="number"] {
+    flex: 1;
+    min-width: 60px;
+    height: 36px;
+    text-align: center;
+    font-family: var(--f-mono);
+    font-size: 16px;
+    font-weight: 700;
+    color: #38bdf8;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+.lds-controls select {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--line);
+    color: var(--fg);
+    border-radius: 7px;
+    padding: 5px 8px;
+    font-family: var(--f-mono);
+    font-size: 12px;
+}
+
+/* ==== Active Devices Pill & List ==== */
+.active-devices-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(34, 197, 94, 0.35);
+    background: rgba(34, 197, 94, 0.1);
+    color: #86efac;
+    font-size: 11.5px;
+    font-family: var(--f-mono);
+    white-space: nowrap;
+}
+.adp-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #22c55e;
+    box-shadow: 0 0 8px #22c55e;
+    flex-shrink: 0;
+}
+.active-devices-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 10px;
+    margin-top: 10px;
+}
+.active-device-chip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+}
+.active-device-chip.is-self {
+    border-color: rgba(34, 197, 94, 0.45);
+    background: rgba(34, 197, 94, 0.07);
+}
+.adc-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.adc-info b {
+    font-size: 12.5px;
+    color: var(--fg);
+}
+.adc-info small {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--f-mono);
+}
+
+/* ==== Team Profile Section (Pengaturan Paling Bawah) ==== */
+.team-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 12px;
+    margin-top: 12px;
+}
+.team-member-card {
+    padding: 14px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+}
+.team-avatar-wrap {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 2px solid rgba(34, 197, 94, 0.45);
+    background: rgba(255, 255, 255, 0.04);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.team-avatar-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.team-avatar-ph {
+    font-size: 32px;
+    opacity: 0.75;
+}
+.team-member-meta {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.team-name-input {
+    width: 100%;
+    text-align: center;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 5px 8px;
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 600;
+}
+.team-role-sub {
+    font-size: 11px;
+    color: var(--muted);
+}
+.team-system-footer {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.tsf-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+
