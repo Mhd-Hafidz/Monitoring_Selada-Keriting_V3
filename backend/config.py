@@ -28,7 +28,7 @@ FIREBASE_TIMEOUT = float(os.environ.get("FIREBASE_TIMEOUT", "30"))
 # Konfigurasi Pengambilan Data Asli Permanen Cloud Otomatis (10 Menit = 600 Detik)
 AUTO_CAPTURE_INTERVAL_SEC = int(os.environ.get("AUTO_CAPTURE_INTERVAL_SEC", "600"))
 AUTO_CAPTURE_MIN_GAP_SEC = int(os.environ.get("AUTO_CAPTURE_MIN_GAP_SEC", "570"))
-AUTO_CAPTURE_ENABLED = os.environ.get("AUTO_CAPTURE_ENABLED", "1").strip().lower() not in ("0", "false", "no")
+AUTO_CAPTURE_ENABLED = os.environ.get("AUTO_CAPTURE_ENABLED", "0").strip().lower() not in ("0", "false", "no")
 MAX_CAPTURED_ROWS = int(os.environ.get("MAX_CAPTURED_ROWS", "2000"))
 IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
 

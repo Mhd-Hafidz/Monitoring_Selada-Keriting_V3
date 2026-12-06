@@ -723,7 +723,7 @@ def _auto_capture_loop():
 def start_auto_capture_scheduler():
     """Jalankan scheduler 10 menit di latar belakang hanya pada lingkungan server lokal (non-Vercel)."""
     global _scheduler_started
-    if CAM.is_vercel() or C.IS_SERVERLESS or not C.AUTO_CAPTURE_ENABLED:
+    if CAM.is_vercel() or C.IS_SERVERLESS:
         return False
     with _scheduler_lock:
         if _scheduler_started:
@@ -732,6 +732,46 @@ def start_auto_capture_scheduler():
         th = threading.Thread(target=_auto_capture_loop, name="selada-autocap-10m", daemon=True)
         th.start()
         return True
+
+
+_devices_lock = threading.Lock()
+_active_devices = {}
+_DEVICE_TTL_MS = 45000
+
+
+def _prune_and_list_devices(now_ms=None):
+    now_ms = int(now_ms or time.time() * 1000)
+    stale = [k for k, v in _active_devices.items() if (now_ms - int(v.get("lastSeenMs") or 0)) > _DEVICE_TTL_MS]
+    for k in stale:
+        _active_devices.pop(k, None)
+    return sorted(_active_devices.values(), key=lambda x: int(x.get("lastSeenMs") or 0), reverse=True)
+
+
+@app.post("/api/devices/heartbeat")
+def devices_heartbeat():
+    b = body()
+    dev_id = str(b.get("deviceId") or "").strip()[:64]
+    if not dev_id:
+        raise MLError("bad_request", "Field deviceId wajib diisi.", status=400)
+    now_ms = int(time.time() * 1000)
+    rec = {
+        "deviceId": dev_id,
+        "label": str(b.get("label") or "Perangkat Web").strip()[:80],
+        "page": str(b.get("page") or "dashboard").strip()[:32],
+        "lastSeenMs": now_ms,
+        "lastSeenWib": datetime.now(WIB).strftime("%H:%M:%S"),
+    }
+    with _devices_lock:
+        _active_devices[dev_id] = rec
+        items = _prune_and_list_devices(now_ms)
+    return ok({"ok": True, "count": len(items), "devices": items})
+
+
+@app.get("/api/devices")
+def devices_list():
+    with _devices_lock:
+        items = _prune_and_list_devices()
+    return ok({"ok": True, "count": len(items), "devices": items})
 
 
 @app.get("/api/sync-status")
