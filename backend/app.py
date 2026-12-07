@@ -754,9 +754,14 @@ def devices_heartbeat():
     if not dev_id:
         raise MLError("bad_request", "Field deviceId wajib diisi.", status=400)
     now_ms = int(time.time() * 1000)
+    fwd = str(request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    client_ip = fwd or str(request.remote_addr or "127.0.0.1")
     rec = {
         "deviceId": dev_id,
         "label": str(b.get("label") or "Perangkat Web").strip()[:80],
+        "deviceType": str(b.get("deviceType") or "Desktop").strip()[:24],
+        "ip": client_ip[:48],
+        "status": "Online Live",
         "page": str(b.get("page") or "dashboard").strip()[:32],
         "lastSeenMs": now_ms,
         "lastSeenWib": datetime.now(WIB).strftime("%H:%M:%S"),
@@ -764,6 +769,17 @@ def devices_heartbeat():
     with _devices_lock:
         _active_devices[dev_id] = rec
         items = _prune_and_list_devices(now_ms)
+    return ok({"ok": True, "count": len(items), "devices": items, "selfIp": client_ip})
+
+
+@app.post("/api/devices/offline")
+def devices_offline():
+    b = body()
+    dev_id = str(b.get("deviceId") or "").strip()[:64]
+    with _devices_lock:
+        if dev_id:
+            _active_devices.pop(dev_id, None)
+        items = _prune_and_list_devices()
     return ok({"ok": True, "count": len(items), "devices": items})
 
 
@@ -772,6 +788,49 @@ def devices_list():
     with _devices_lock:
         items = _prune_and_list_devices()
     return ok({"ok": True, "count": len(items), "devices": items})
+
+
+def _team_file_path():
+    return os.path.join(C.CACHE_DIR, "team_profiles.json")
+
+
+@app.get("/api/team")
+def get_team_profiles():
+    path = _team_file_path()
+    try:
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and isinstance(data.get("members"), list):
+                return ok({"ok": True, "members": data["members"][:3], "savedAt": data.get("savedAt", 0)})
+    except Exception:  # noqa: BLE001
+        pass
+    return ok({"ok": True, "members": [], "savedAt": 0})
+
+
+@app.post("/api/team")
+def save_team_profiles():
+    b = body()
+    members = b.get("members")
+    if not isinstance(members, list):
+        raise MLError("bad_request", "Field 'members' harus berupa list.", status=400)
+    clean_members = []
+    for idx, m in enumerate(members[:3]):
+        if not isinstance(m, dict):
+            continue
+        clean_members.append({
+            "id": str(m.get("id") or f"m{idx + 1}")[:16],
+            "name": str(m.get("name") or f"Anggota Tim {idx + 1}")[:80],
+            "role": str(m.get("role") or "")[:100],
+            "photo": str(m.get("photo") or "")[:200000],
+        })
+    payload = {"members": clean_members, "savedAt": int(b.get("savedAt") or time.time() * 1000)}
+    os.makedirs(C.CACHE_DIR, exist_ok=True)
+    tmp = _team_file_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False)
+    os.replace(tmp, _team_file_path())
+    return ok({"ok": True, "members": clean_members, "savedAt": payload["savedAt"]})
 
 
 @app.get("/api/sync-status")
