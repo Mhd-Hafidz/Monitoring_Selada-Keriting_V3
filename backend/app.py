@@ -736,7 +736,7 @@ def start_auto_capture_scheduler():
 
 _devices_lock = threading.Lock()
 _active_devices = {}
-_DEVICE_TTL_MS = 45000
+_DEVICE_TTL_MS = 20000
 
 
 def _prune_and_list_devices(now_ms=None):
@@ -788,6 +788,14 @@ def devices_list():
     with _devices_lock:
         items = _prune_and_list_devices()
     return ok({"ok": True, "count": len(items), "devices": items})
+
+
+@app.get("/api/client-ip")
+def get_client_ip():
+    fwd = str(request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    real_ip = str(request.headers.get("X-Real-IP") or "").strip()
+    ip_addr = fwd or real_ip or str(request.remote_addr or "127.0.0.1")
+    return ok({"ok": True, "ip": ip_addr[:64]})
 
 
 def _team_file_path():
