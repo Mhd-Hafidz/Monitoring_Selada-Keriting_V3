@@ -145,94 +145,98 @@
                     </div>
                 </div>
                 <div class="headright">
-                    <!-- Kelompok 6 IoT Cloud Telemetry Hub (Desain Eksklusif & Berbeda dari Teman) -->
+                    <!-- Kelompok 6 IoT Cloud Telemetry Hub (2 Baris Terstruktur Rapi) -->
                     <div class="cloud-telemetry-bar" id="cloudTelemetryBar">
-                        <!-- Firebase RTDB Stream Node with Pulse Radar -->
-                        <div class="telemetry-node" id="firebaseLiveBadge" title="Status Realtime Database Firebase">
-                            <div class="telemetry-signal-ring">
-                                <span class="radar-sweep"></span>
-                                <span class="radar-dot"></span>
-                            </div>
-                            <div class="telemetry-node-info">
-                                <div class="node-title-row">
-                                    <span class="node-tag">CLOUD SYNC</span>
-                                    <span class="node-ping">24ms</span>
+                        <div class="ctb-row ctb-row-1">
+                            <!-- Firebase RTDB Stream Node with Pulse Radar -->
+                            <div class="telemetry-node" id="firebaseLiveBadge" title="Status Realtime Database Firebase">
+                                <div class="telemetry-signal-ring">
+                                    <span class="radar-sweep"></span>
+                                    <span class="radar-dot"></span>
                                 </div>
-                                <span class="node-status-text" id="firebaseBadgeText">Firebase RTDB Aktif
-                                    (STANDBY)</span>
+                                <div class="telemetry-node-info">
+                                    <div class="node-title-row">
+                                        <span class="node-tag">CLOUD SYNC</span>
+                                        <span class="node-ping">24ms</span>
+                                    </div>
+                                    <span class="node-status-text" id="firebaseBadgeText">Firebase RTDB Aktif
+                                        (STANDBY)</span>
+                                </div>
                             </div>
+
+                            <!-- Integrated Indonesian Digital Clock & Date Hub -->
+                            <div class="telemetry-clock-card" id="headerClockHub">
+                                <div class="clock-time-line">
+                                    <svg class="clock-mini-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                                        aria-hidden="true">
+                                        <circle cx="12" cy="12" r="10" />
+                                        <polyline points="12 6 12 12 16 14" />
+                                    </svg>
+                                    <span class="clock-digits" id="headerLiveTime">00.00.00 WIB</span>
+                                </div>
+                                <span class="clock-calendar-sub" id="headerLiveDate">Memuat Hari...</span>
+                            </div>
+
+                            <!-- Indikator Perangkat Aktif (Multi-Device Live Sync) -->
+                            <div class="active-devices-pill" id="activeDevicesPill"
+                                title="Jumlah perangkat yang sedang mengakses web & tersinkronisasi live">
+                                <span class="adp-dot"></span>
+                                <span id="activeDevicesCount">1 Perangkat Aktif</span>
+                            </div>
+
+                            <!-- Toggle Switch Auto-Sync (10 Menit) di Header Utama (Default OFF) -->
+                            <button class="autosync-toggle-btn" type="button" id="btnHeaderAutoSyncToggle" role="switch"
+                                aria-checked="false"
+                                title="Aktifkan/Nonaktifkan Auto-Sync 10 Menit (cegah penyimpanan data dummy saat perangkat offline/pengujian)">
+                                <span class="ast-track" aria-hidden="true"><span class="ast-thumb"></span></span>
+                                <span class="ast-text">
+                                    <span class="ast-label">Auto-Sync (10 Menit)</span>
+                                    <b class="ast-badge" id="headerAutoSyncBadge">AUTO-SYNC: OFF</b>
+                                </span>
+                            </button>
                         </div>
 
-                        <!-- Integrated Indonesian Digital Clock & Date Hub -->
-                        <div class="telemetry-clock-card" id="headerClockHub">
-                            <div class="clock-time-line">
-                                <svg class="clock-mini-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                    stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
-                                    aria-hidden="true">
-                                    <circle cx="12" cy="12" r="10" />
-                                    <polyline points="12 6 12 12 16 14" />
+                        <div class="ctb-row ctb-row-2">
+                            <!-- Action Button: Buat Laporan Gmail -->
+                            <button class="btn btn-action-laporan" type="button" id="btnHeaderKirimLaporan">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                                    style="width:16px;height:16px">
+                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                                    <polyline points="14 2 14 8 20 8" />
+                                    <line x1="16" y1="13" x2="8" y2="13" />
+                                    <line x1="16" y1="17" x2="8" y2="17" />
+                                    <polyline points="10 9 9 9 8 9" />
                                 </svg>
-                                <span class="clock-digits" id="headerLiveTime">00.00.00 WIB</span>
-                            </div>
-                            <span class="clock-calendar-sub" id="headerLiveDate">Memuat Hari...</span>
+                                <span>Laporan Gmail</span>
+                            </button>
+
+                            <!-- Action Button: Refresh Seluruh Web -->
+                            <button class="btn ghost small btn-refresh-header" type="button" id="btnHeaderRefresh"
+                                title="Segarkan semua data & tampilan web">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                                    style="width:14px;height:14px">
+                                    <path
+                                        d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                                </svg>
+                                <span>Refresh</span>
+                            </button>
+
+                            <!-- Action Button: Ambil Data dalam Bentuk Gambar (.jpeg) -->
+                            <button class="btn ghost small btn-snapshot-header" type="button" id="btnHeaderSnapshot"
+                                title="Ambil tampilan halaman ini sebagai gambar .jpeg">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                                    style="width:15px;height:15px">
+                                    <path
+                                        d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                                    <circle cx="12" cy="13" r="4" />
+                                </svg>
+                                <span>Ambil Gambar</span>
+                            </button>
                         </div>
-
-                        <!-- Indikator Perangkat Aktif (Multi-Device Live Sync) -->
-                        <div class="active-devices-pill" id="activeDevicesPill"
-                            title="Jumlah perangkat yang sedang mengakses web & tersinkronisasi live">
-                            <span class="adp-dot"></span>
-                            <span id="activeDevicesCount">1 Perangkat Aktif</span>
-                        </div>
-
-                        <!-- Toggle Switch Auto-Sync (10 Menit) di Header Utama (Default OFF) -->
-                        <button class="autosync-toggle-btn" type="button" id="btnHeaderAutoSyncToggle" role="switch"
-                            aria-checked="false"
-                            title="Aktifkan/Nonaktifkan Auto-Sync 10 Menit (cegah penyimpanan data dummy saat perangkat offline/pengujian)">
-                            <span class="ast-track" aria-hidden="true"><span class="ast-thumb"></span></span>
-                            <span class="ast-text">
-                                <span class="ast-label">Auto-Sync (10 Menit)</span>
-                                <b class="ast-badge" id="headerAutoSyncBadge">AUTO-SYNC: OFF</b>
-                            </span>
-                        </button>
-
-                        <!-- Action Button: Buat Laporan Gmail (Samping Kanan Jam) -->
-                        <button class="btn btn-action-laporan" type="button" id="btnHeaderKirimLaporan">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
-                                style="width:16px;height:16px">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                                <polyline points="14 2 14 8 20 8" />
-                                <line x1="16" y1="13" x2="8" y2="13" />
-                                <line x1="16" y1="17" x2="8" y2="17" />
-                                <polyline points="10 9 9 9 8 9" />
-                            </svg>
-                            <span>Laporan Gmail</span>
-                        </button>
-
-                        <!-- Action Button: Refresh Seluruh Web -->
-                        <button class="btn ghost small btn-refresh-header" type="button" id="btnHeaderRefresh"
-                            title="Segarkan semua data & tampilan web">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
-                                style="width:14px;height:14px">
-                                <path
-                                    d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-                            </svg>
-                            <span>Refresh</span>
-                        </button>
-
-                        <!-- Action Button: Ambil Data dalam Bentuk Gambar (.jpeg) -->
-                        <button class="btn ghost small btn-snapshot-header" type="button" id="btnHeaderSnapshot"
-                            title="Ambil tampilan halaman ini sebagai gambar .jpeg">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
-                                style="width:15px;height:15px">
-                                <path
-                                    d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                                <circle cx="12" cy="13" r="4" />
-                            </svg>
-                            <span>Ambil Gambar</span>
-                        </button>
                     </div>
 
                     <!-- Hidden legacy items for backward compatibility -->
@@ -426,14 +430,13 @@
                                         <th>Suhu (&deg;C)</th>
                                         <th>Udara (%)</th>
                                         <th>Pompa</th>
-                                        <th>Hasil / Fase &amp; Siklus</th>
                                         <th>Sensor Terakhir</th>
                                         <th style="text-align:center">Aksi</th>
                                     </tr>
                                 </thead>
                                 <tbody id="cloudCapturedBody">
                                     <tr>
-                                        <td colspan="10" style="text-align:center;padding:24px;color:var(--muted)">Belum
+                                        <td colspan="9" style="text-align:center;padding:24px;color:var(--muted)">Belum
                                             ada data asli yang dikumpulkan ke Firebase Cloud. Sistem akan mengambil
                                             otomatis setiap 10 menit atau klik <b>"Ambil Sekarang"</b>.</td>
                                     </tr>
@@ -825,11 +828,11 @@
                         <article class="panel" aria-labelledby="h-lstm-age">
                             <div class="panel-head">
                                 <h2 id="h-lstm-age">DAP Controller &mdash; Siklus Tanaman (Hari 1 &ndash; 42)</h2>
-                                <span class="pill" id="lstmAgePill" style="--z:var(--ok)">Hari Ke-11</span>
+                                <span class="pill" id="lstmAgePill" style="--z:var(--ok)">Hari Ke-1</span>
                             </div>
                             <div class="age-display" id="lstmAgeDisplay">
                                 <span class="age-unit" style="margin-right:4px">DAP Hari ke-</span>
-                                <span class="age-hst" id="lstmHst">11</span>
+                                <span class="age-hst" id="lstmHst">1</span>
                                 <span class="age-unit">/ <span id="lstmTargetInline">42</span> Hari</span>
                             </div>
                             <div
@@ -838,12 +841,12 @@
                                     style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;margin-bottom:8px">
                                     <span style="color:var(--muted)">Kontrol Siklus DAP (Hari 1 &ndash; 42)</span>
                                     <b style="color:#38bdf8;font-family:var(--f-mono)" id="lstmDaySliderVal">Hari
-                                        Ke-11</b>
+                                        Ke-1</b>
                                 </div>
                                 <div class="lstm-number-stepper" id="lstmDapStepper">
                                     <button type="button" class="btn ghost small stepper-btn" id="btnLstmDapMinus"
                                         aria-label="Kurangi 1 hari DAP">&minus;</button>
-                                    <input type="number" id="lstmDayInput" min="1" max="42" step="1" value="11"
+                                    <input type="number" id="lstmDayInput" min="1" max="42" step="1" value="1"
                                         aria-label="Input angka siklus DAP (1 sampai 42)">
                                     <button type="button" class="btn ghost small stepper-btn" id="btnLstmDapPlus"
                                         aria-label="Tambah 1 hari DAP">+</button>
@@ -956,10 +959,6 @@
                                 </div>
                                 <div class="lds-quick-tabs" id="lstmDateQuickTabs" role="group"
                                     aria-label="Pilihan cepat tanggal acuan Desember"></div>
-                            </div>
-                            <div class="lds-right">
-                                <span class="pill" id="lstmDateForecastInfo" style="--z:#38bdf8">Prediksi: T+1 s.d.
-                                    T+4</span>
                             </div>
                         </div>
 

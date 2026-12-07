@@ -1870,6 +1870,10 @@
         if (nextBtn) nextBtn.disabled = cloudDatePage >= totalPages - 1;
     }
 
+    var lastCloudChartSig = '';
+    var lastCloudChartRows = [];
+    var cloudChartHoverIdx = -1;
+
     function renderCloudHistoryChart(rowsForDate, activeDate) {
         var host = $('#cloudHistoryChart');
         var lbl = $('#cloudHistoryChartDateLabel');
@@ -1880,10 +1884,20 @@
         if (!host) return;
 
         if (!rowsForDate || !rowsForDate.length) {
+            lastCloudChartSig = activeDate + '|0';
+            lastCloudChartRows = [];
             host.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:160px;color:var(--muted);font-size:12.5px">Belum ada data tersimpan pada tanggal ' + escHtml(fmtDecShort(activeDate)) + ' 2026.</div>';
             if (ro) ro.textContent = 'Tidak ada data untuk tanggal ' + fmtDecShort(activeDate) + ' 2026.';
             return;
         }
+
+        var lastR = rowsForDate[rowsForDate.length - 1];
+        var sig = activeDate + '|' + rowsForDate.length + '|' + String(lastR.id || lastR.t || '') + '|' + S.unit + '|' + Math.max(host.clientWidth || 680, 320);
+        if (sig === lastCloudChartSig && host.querySelector('svg')) {
+            return;
+        }
+        lastCloudChartSig = sig;
+        lastCloudChartRows = rowsForDate.slice();
 
         var w = Math.max(host.clientWidth || 680, 320), h = 210;
         var m = { l: 40, r: 16, t: 16, b: 28 };
@@ -1892,42 +1906,86 @@
         var X = function (idx) { return n === 1 ? (m.l + iw / 2) : (m.l + (idx / (n - 1)) * iw); };
         var Y = function (v) { return m.t + (1 - Math.max(0, Math.min(100, v)) / 100) * ih; };
 
-        var out = '';
-        [0, 25, 50, 75, 100].forEach(function (tk) {
-            var y = Y(tk);
-            out += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="rgba(255,255,255,0.08)"/>';
-            out += '<text x="' + (m.l - 6) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end" fill="#94a3b8" font-size="10">' + tk + '</text>';
-        });
-
-        var xStep = Math.max(1, Math.floor((n - 1) / (w < 500 ? 3 : 5)));
-        rowsForDate.forEach(function (rw, idx) {
-            if (idx === 0 || idx === n - 1 || (idx % xStep === 0 && n - 1 - idx >= xStep / 2)) {
-                var tPart = String(rw.ts || fmtTimestamp(rw.t)).slice(11, 16);
-                var anc = idx === 0 ? 'start' : (idx === n - 1 ? 'end' : 'middle');
-                out += '<text x="' + X(idx).toFixed(1) + '" y="' + (h - 6) + '" text-anchor="' + anc + '" fill="#94a3b8" font-size="10">' + escHtml(tPart) + '</text>';
-            }
-        });
-
         var series = [
             { key: 'tanah', color: '#22c55e', get: function (r) { return Number(r.tanah || 0); } },
             { key: 'udara', color: '#38bdf8', get: function (r) { return Number(r.udara || 0); } },
             { key: 'suhu', color: '#f97316', get: function (r) { return Number(tc(r.suhu || 0)); } }
         ];
-        series.forEach(function (sr) {
-            if (n >= 2) {
-                var dPath = 'M' + rowsForDate.map(function (r, idx) { return X(idx).toFixed(1) + ' ' + Y(sr.get(r)).toFixed(1); }).join('L');
-                out += '<path d="' + dPath + '" fill="none" stroke="' + sr.color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
-            }
-            rowsForDate.forEach(function (r, idx) {
-                if (n <= 40 || idx === n - 1 || idx % Math.ceil(n / 25) === 0) {
-                    out += '<circle cx="' + X(idx).toFixed(1) + '" cy="' + Y(sr.get(r)).toFixed(1) + '" r="' + (n === 1 ? 4.5 : 2.8) + '" fill="' + sr.color + '"/>';
+
+        var existingSvg = host.querySelector('svg.chc-smooth-svg');
+        if (existingSvg && existingSvg.getAttribute('data-date') === String(activeDate) && Number(existingSvg.getAttribute('data-w')) === w) {
+            // Update paths & points smoothly in-place tanpa flicker/reset
+            series.forEach(function (sr) {
+                var pEl = existingSvg.querySelector('path[data-series="' + sr.key + '"]');
+                if (pEl && n >= 2) {
+                    var dPath = 'M' + rowsForDate.map(function (r, idx) { return X(idx).toFixed(1) + ' ' + Y(sr.get(r)).toFixed(1); }).join('L');
+                    pEl.setAttribute('d', dPath);
                 }
             });
-        });
+            var ptsGrp = existingSvg.querySelector('g.chc-points');
+            if (ptsGrp) {
+                var pHtml = '';
+                series.forEach(function (sr) {
+                    rowsForDate.forEach(function (r, idx) {
+                        if (n <= 40 || idx === n - 1 || idx % Math.ceil(n / 25) === 0) {
+                            pHtml += '<circle cx="' + X(idx).toFixed(1) + '" cy="' + Y(sr.get(r)).toFixed(1) + '" r="' + (n === 1 ? 4.5 : 2.8) + '" fill="' + sr.color + '"/>';
+                        }
+                    });
+                });
+                ptsGrp.innerHTML = pHtml;
+            }
+            var xGrp = existingSvg.querySelector('g.chc-xlabels');
+            if (xGrp) {
+                var xStep = Math.max(1, Math.floor((n - 1) / (w < 500 ? 3 : 5)));
+                var xHtml = '';
+                rowsForDate.forEach(function (rw, idx) {
+                    if (idx === 0 || idx === n - 1 || (idx % xStep === 0 && n - 1 - idx >= xStep / 2)) {
+                        var tPart = String(rw.ts || fmtTimestamp(rw.t)).slice(11, 16);
+                        var anc = idx === 0 ? 'start' : (idx === n - 1 ? 'end' : 'middle');
+                        xHtml += '<text x="' + X(idx).toFixed(1) + '" y="' + (h - 6) + '" text-anchor="' + anc + '" fill="#94a3b8" font-size="10">' + escHtml(tPart) + '</text>';
+                    }
+                });
+                xGrp.innerHTML = xHtml;
+            }
+        } else {
+            var out = '';
+            [0, 25, 50, 75, 100].forEach(function (tk) {
+                var y = Y(tk);
+                out += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="rgba(255,255,255,0.08)"/>';
+                out += '<text x="' + (m.l - 6) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end" fill="#94a3b8" font-size="10">' + tk + '</text>';
+            });
 
-        out += '<line class="chc-guide" y1="' + m.t + '" y2="' + (m.t + ih) + '" stroke="rgba(255,255,255,0.3)" stroke-dasharray="3,3" visibility="hidden"/>';
-        out += '<rect class="chc-hit" x="' + m.l + '" y="' + m.t + '" width="' + iw + '" height="' + ih + '" fill="none" pointer-events="all"/>';
-        host.innerHTML = '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" style="display:block;font-family:var(--f-mono)">' + out + '</svg>';
+            var xStep2 = Math.max(1, Math.floor((n - 1) / (w < 500 ? 3 : 5)));
+            out += '<g class="chc-xlabels">';
+            rowsForDate.forEach(function (rw, idx) {
+                if (idx === 0 || idx === n - 1 || (idx % xStep2 === 0 && n - 1 - idx >= xStep2 / 2)) {
+                    var tPart2 = String(rw.ts || fmtTimestamp(rw.t)).slice(11, 16);
+                    var anc2 = idx === 0 ? 'start' : (idx === n - 1 ? 'end' : 'middle');
+                    out += '<text x="' + X(idx).toFixed(1) + '" y="' + (h - 6) + '" text-anchor="' + anc2 + '" fill="#94a3b8" font-size="10">' + escHtml(tPart2) + '</text>';
+                }
+            });
+            out += '</g>';
+
+            series.forEach(function (sr) {
+                var dPath2 = n >= 2
+                    ? ('M' + rowsForDate.map(function (r, idx) { return X(idx).toFixed(1) + ' ' + Y(sr.get(r)).toFixed(1); }).join('L'))
+                    : '';
+                out += '<path data-series="' + sr.key + '" d="' + dPath2 + '" fill="none" stroke="' + sr.color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:all .45s ease"/>';
+            });
+            out += '<g class="chc-points">';
+            series.forEach(function (sr) {
+                rowsForDate.forEach(function (r, idx) {
+                    if (n <= 40 || idx === n - 1 || idx % Math.ceil(n / 25) === 0) {
+                        out += '<circle cx="' + X(idx).toFixed(1) + '" cy="' + Y(sr.get(r)).toFixed(1) + '" r="' + (n === 1 ? 4.5 : 2.8) + '" fill="' + sr.color + '" style="transition:cx .4s ease, cy .4s ease"/>';
+                    }
+                });
+            });
+            out += '</g>';
+
+            out += '<line class="chc-guide" y1="' + m.t + '" y2="' + (m.t + ih) + '" stroke="rgba(255,255,255,0.3)" stroke-dasharray="3,3" visibility="hidden"/>';
+            out += '<rect class="chc-hit" x="' + m.l + '" y="' + m.t + '" width="' + iw + '" height="' + ih + '" fill="none" pointer-events="all"/>';
+            host.innerHTML = '<svg class="chc-smooth-svg" data-date="' + escHtml(activeDate) + '" data-w="' + w + '" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" style="display:block;font-family:var(--f-mono)">' + out + '</svg>';
+        }
 
         var setChartReadout = function (row) {
             if (!ro || !row) return;
@@ -1935,30 +1993,41 @@
             ro.innerHTML = '<span><b>' + escHtml(ts) + ' WIB</b></span> · ' +
                 '<span style="color:#4ade80">Tanah: <b>' + num(row.tanah, 1).replace(/\.0$/, '') + '%</b></span> · ' +
                 '<span style="color:#fb923c">Suhu: <b>' + num(tc(row.suhu), 1) + ' ' + tu() + '</b></span> · ' +
-                '<span style="color:#38bdf8">Udara: <b>' + num(row.udara, 1).replace(/\.0$/, '') + '%</b></span>';
+                '<span style="color:#38bdf8">Udara: <b>' + num(row.udara, 1).replace(/\.0$/, '') + '%</b></span>' +
+                ' <small style="color:var(--muted)">(Live 5d)</small>';
         };
-        setChartReadout(rowsForDate[rowsForDate.length - 1]);
+        var activeRow = (cloudChartHoverIdx >= 0 && cloudChartHoverIdx < rowsForDate.length)
+            ? rowsForDate[cloudChartHoverIdx]
+            : rowsForDate[rowsForDate.length - 1];
+        setChartReadout(activeRow);
 
         var svg = host.querySelector('svg');
         var guide = svg && svg.querySelector('.chc-guide');
         var hit = svg && svg.querySelector('.chc-hit');
-        if (hit && guide) {
+        if (hit && guide && !hit.dataset.bound) {
+            hit.dataset.bound = '1';
             var onMove = function (ev) {
+                var curRows = lastCloudChartRows;
+                var cn = curRows.length;
+                if (!cn) return;
                 var rect = svg.getBoundingClientRect();
                 var px = ev.clientX - rect.left;
+                var cX = function (idx) { return cn === 1 ? (m.l + iw / 2) : (m.l + (idx / (cn - 1)) * iw); };
                 var best = 0, bestD = Infinity;
-                for (var idx = 0; idx < n; idx++) {
-                    var dd = Math.abs(X(idx) - px);
+                for (var idx = 0; idx < cn; idx++) {
+                    var dd = Math.abs(cX(idx) - px);
                     if (dd < bestD) { bestD = dd; best = idx; }
                 }
-                guide.setAttribute('x1', X(best).toFixed(1));
-                guide.setAttribute('x2', X(best).toFixed(1));
+                cloudChartHoverIdx = best;
+                guide.setAttribute('x1', cX(best).toFixed(1));
+                guide.setAttribute('x2', cX(best).toFixed(1));
                 guide.setAttribute('visibility', 'visible');
-                setChartReadout(rowsForDate[best]);
+                setChartReadout(curRows[best]);
             };
             var onLeave = function () {
+                cloudChartHoverIdx = -1;
                 guide.setAttribute('visibility', 'hidden');
-                setChartReadout(rowsForDate[rowsForDate.length - 1]);
+                if (lastCloudChartRows.length) setChartReadout(lastCloudChartRows[lastCloudChartRows.length - 1]);
             };
             hit.addEventListener('pointermove', onMove);
             hit.addEventListener('pointerdown', onMove);
@@ -2027,7 +2096,7 @@
         if (rowNextBtn) rowNextBtn.disabled = cloudRowPage >= totalRowPages - 1;
 
         if (!ordered.length) {
-            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--muted);font-size:12.5px">' +
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--muted);font-size:12.5px">' +
                 'Belum ada data tersimpan pada tanggal <b>' + escHtml(fmtDecShort(activeDate)) + ' 2026</b>. Pilih tanggal lain (26 Hari Kerja Des) atau klik <b>"Ambil Sekarang"</b>.</td></tr>';
             return;
         }
@@ -2040,19 +2109,8 @@
             var sts = row.sensor_ts || fmtTimestamp(row.sensor_t || row.t);
             var calcH = calcHst(row.t);
             var hstVal = (Number(row.hst) > 0 && !(Number(row.hst) <= 10 && calcH >= 11)) ? Number(row.hst) : calcH;
-            var stg = stageForHst(hstVal);
             var rowNo = rowStart + i + 1;
             var isFresh = lastHighlightedRowId && String(row.id) === String(lastHighlightedRowId);
-
-            var cycleChip = '';
-            var modeLow = String(row.mode || '').toLowerCase();
-            var ketStr = String(row.keterangan || '');
-            var statusTag = Number(row.data_baru) > 0 ? ' · Baru' : (ketStr ? ' · Tetap' : '');
-            if (modeLow.indexOf('auto sync 10m') >= 0 || ketStr.indexOf('Siklus Otomatis 10 Menit') >= 0) {
-                cycleChip = '<span class="sync-cycle-chip auto" title="' + escHtml(ketStr || 'Siklus Otomatis 10 Menit') + '">⏱ 10m' + statusTag + '</span>';
-            } else if (modeLow.indexOf('manual') >= 0 || ketStr.indexOf('Pengambilan Manual') >= 0) {
-                cycleChip = '<span class="sync-cycle-chip manual" title="' + escHtml(ketStr || 'Pengambilan Manual') + '">⚡ Manual' + statusTag + '</span>';
-            }
 
             html += '<tr' + (isFresh ? ' class="cloud-row-fresh"' : '') + '>' +
                 '<td style="font-family:var(--f-mono);color:var(--muted)">' + rowNo + '</td>' +
@@ -2062,7 +2120,6 @@
                 '<td style="font-family:var(--f-mono)">' + num(tc(row.suhu), 1) + ' ' + tu() + '</td>' +
                 '<td style="font-family:var(--f-mono)">' + num(row.udara, 1).replace(/\.0$/, '') + ' %</td>' +
                 '<td>' + pBadge + '</td>' +
-                '<td><span class="pill" style="--z:var(' + stg.color + ')">' + escHtml(row.hasil || 'Berhasil') + ' · ' + stg.name + '</span>' + cycleChip + '</td>' +
                 '<td style="font-family:var(--f-mono);color:var(--muted);white-space:nowrap">' + escHtml(sts) + '</td>' +
                 '<td style="text-align:center"><button type="button" class="btn-row-del" data-del-cap="' + String(row.id).replace(/"/g, '&quot;') + '">🗑️ Hapus</button></td>' +
                 '</tr>';
@@ -3410,6 +3467,7 @@
 
     // Lepaskan soket kamera & simpan cloud backup saat tab ditutup/berpindah agar data hosted/lokal tidak hilang
     window.addEventListener('pagehide', function () {
+        sendDeviceOfflineBeacon();
         if (cam.run || cam.live) camDisconnectBackend(S.camIp, false);
         try { runAutoBackup('pagehide'); } catch (e) { }
     });
@@ -3452,11 +3510,18 @@
         }
     })();
 
+    function detectDeviceType() {
+        var ua = navigator.userAgent || '';
+        if (/iPad|Tablet|PlayBook|Silk/i.test(ua)) return 'Tablet';
+        if (/Mobile|Android|iPhone|iPod/i.test(ua)) return 'HP';
+        return 'Laptop/Desktop';
+    }
+
     function detectDeviceLabel() {
         var ua = navigator.userAgent || '';
         var os = /Android/i.test(ua) ? 'Android' : (/iPhone|iPad/i.test(ua) ? 'iOS' : (/Windows/i.test(ua) ? 'Windows' : (/Mac/i.test(ua) ? 'macOS' : 'Linux')));
         var br = /Edg/i.test(ua) ? 'Edge' : (/Chrome/i.test(ua) ? 'Chrome' : (/Firefox/i.test(ua) ? 'Firefox' : (/Safari/i.test(ua) ? 'Safari' : 'Browser')));
-        return br + ' · ' + os;
+        return br + ' · ' + os + ' (' + detectDeviceType() + ')';
     }
 
     function presenceCloudUrl(devId) {
@@ -3464,10 +3529,17 @@
         return devId ? (base + '/kelompok6_presence/' + encodeURIComponent(devId) + '.json') : (base + '/kelompok6_presence.json');
     }
 
+    function teamCloudUrl() {
+        return fbBaseUrl().replace(/\/$/, '') + '/kelompok6_team.json';
+    }
+
     function renderActiveDevicesUI(devices) {
         var arr = Array.isArray(devices) && devices.length ? devices : [{
             deviceId: DEVICE_SESSION_ID,
             label: detectDeviceLabel(),
+            deviceType: detectDeviceType(),
+            ip: 'Lokal',
+            status: 'Online Live',
             page: page || 'dashboard',
             lastSeenWib: fmtTimestamp(Date.now()).slice(11, 19)
         }];
@@ -3478,11 +3550,16 @@
         if (!listEl) return;
         listEl.innerHTML = arr.map(function (d) {
             var isMe = d.deviceId === DEVICE_SESSION_ID;
+            var ipOrSess = (d.ip ? ('IP: ' + d.ip + ' · ') : '') + 'Sesi: ' + String(d.deviceId || '').slice(0, 12);
             return '<div class="active-device-chip' + (isMe ? ' is-self' : '') + '">' +
                 '<span class="adp-dot"></span>' +
                 '<div class="adc-info">' +
-                    '<b>' + escHtml(d.label || 'Perangkat Web') + (isMe ? ' (Perangkat Ini)' : '') + '</b>' +
-                    '<small>Halaman: ' + escHtml(d.page || 'dashboard') + ' · Aktif: ' + escHtml(d.lastSeenWib || 'Baru saja') + ' WIB</small>' +
+                    '<div class="adc-top-line">' +
+                        '<b>' + escHtml(d.label || 'Perangkat Web') + (isMe ? ' (Perangkat Ini)' : '') + '</b>' +
+                        '<span class="adc-live-badge">● ' + escHtml(d.status || 'Online Live') + '</span>' +
+                    '</div>' +
+                    '<small>' + escHtml(ipOrSess) + '</small>' +
+                    '<small>Halaman: ' + escHtml(d.page || 'dashboard') + ' · Aktivitas: ' + escHtml(d.lastSeenWib || 'Baru saja') + ' WIB</small>' +
                 '</div>' +
             '</div>';
         }).join('');
@@ -3491,6 +3568,8 @@
     var lastPresenceAt = 0;
     var lastLiveSyncAt = 0;
     var lastLiveSyncAppliedAt = 0;
+    var lastChart5sAt = 0;
+    var selfClientIp = '';
 
     async function sendDeviceHeartbeat() {
         var now = Date.now();
@@ -3498,6 +3577,9 @@
         var payload = {
             deviceId: DEVICE_SESSION_ID,
             label: detectDeviceLabel(),
+            deviceType: detectDeviceType(),
+            ip: selfClientIp || '',
+            status: 'Online Live',
             page: page || 'dashboard',
             lastSeenMs: now,
             lastSeenWib: fmtTimestamp(now).slice(11, 19)
@@ -3513,10 +3595,12 @@
                 });
                 if (res.ok) {
                     var j = await res.json();
+                    if (j && j.selfIp) selfClientIp = j.selfIp;
                     if (j && Array.isArray(j.devices)) devices = j.devices;
                 }
             } catch (e) { }
         }
+        payload.ip = selfClientIp || payload.ip || 'Cloud';
         try {
             await fetch(presenceCloudUrl(DEVICE_SESSION_ID), {
                 method: 'PUT',
@@ -3524,19 +3608,40 @@
                 body: JSON.stringify(payload),
                 keepalive: true
             });
-            if (!devices) {
-                var fbRes = await fetch(presenceCloudUrl(), { cache: 'no-store' });
-                if (fbRes.ok) {
-                    var fbObj = await fbRes.json();
-                    if (fbObj && typeof fbObj === 'object') {
-                        devices = Object.keys(fbObj).map(function (k) { return fbObj[k]; }).filter(function (d) {
-                            return d && (now - (Number(d.lastSeenMs) || 0)) <= 45000;
-                        });
-                    }
+            var fbRes = await fetch(presenceCloudUrl(), { cache: 'no-store' });
+            if (fbRes.ok) {
+                var fbObj = await fbRes.json();
+                if (fbObj && typeof fbObj === 'object') {
+                    var cloudDevs = Object.keys(fbObj).map(function (k) { return fbObj[k]; }).filter(function (d) {
+                        return d && (now - (Number(d.lastSeenMs) || 0)) <= 45000;
+                    });
+                    // Gabungkan perangkat dari backend & Firebase RTDB
+                    var byId = {};
+                    (devices || []).forEach(function (d) { if (d && d.deviceId) byId[d.deviceId] = d; });
+                    cloudDevs.forEach(function (d) {
+                        if (d && d.deviceId) {
+                            if (!byId[d.deviceId] || Number(d.lastSeenMs || 0) > Number(byId[d.deviceId].lastSeenMs || 0)) {
+                                byId[d.deviceId] = d;
+                            }
+                        }
+                    });
+                    devices = Object.keys(byId).map(function (k) { return byId[k]; }).sort(function (a, b) {
+                        return (Number(b.lastSeenMs) || 0) - (Number(a.lastSeenMs) || 0);
+                    });
                 }
             }
         } catch (e) { }
         renderActiveDevicesUI(devices);
+    }
+
+    function sendDeviceOfflineBeacon() {
+        try {
+            if (navigator.sendBeacon && cam.proxyOk !== false) {
+                var blob = new Blob([JSON.stringify({ deviceId: DEVICE_SESSION_ID })], { type: 'application/json' });
+                navigator.sendBeacon(camApiBase() + '/api/devices/offline', blob);
+            }
+            fetch(presenceCloudUrl(DEVICE_SESSION_ID), { method: 'DELETE', keepalive: true }).catch(function () { });
+        } catch (e) { }
     }
 
     async function syncLiveStateAcrossDevices() {
@@ -3588,37 +3693,123 @@
                         captureNow({ silent: true, manual: false, trigger: 'auto_10m' });
                     }
                 }
+                if (polling && (now - lastChart5sAt) >= 5000) {
+                    lastChart5sAt = now;
+                    if (page === 'dashboard') {
+                        renderPermanentCloudTable();
+                    }
+                }
                 if (polling && (now - lastPresenceAt) >= 12000) {
                     sendDeviceHeartbeat();
                 }
                 if (polling && (now - lastLiveSyncAt) >= 10000) {
                     syncLiveStateAcrossDevices();
+                    syncTeamFromCloud();
                 }
             };
         } catch (e) {
             setInterval(function () {
                 var now = Date.now();
+                if (polling && (now - lastChart5sAt) >= 5000) {
+                    lastChart5sAt = now;
+                    if (page === 'dashboard') renderPermanentCloudTable();
+                }
                 if (polling && (now - lastPresenceAt) >= 12000) sendDeviceHeartbeat();
-                if (polling && (now - lastLiveSyncAt) >= 10000) syncLiveStateAcrossDevices();
+                if (polling && (now - lastLiveSyncAt) >= 10000) {
+                    syncLiveStateAcrossDevices();
+                    syncTeamFromCloud();
+                }
             }, 4000);
         }
     }
 
-    /* ================= Tim Pengembang & Info Sistem (Pengaturan Paling Bawah) ================= */
+    /* ================= Tim Pengembang & Info Sistem (Tepat 3 Profil Sinkron Lintas Perangkat) ================= */
     var TEAM_KEY = 'selada_team_members_v1';
+    var TEAM_SAVED_AT_KEY = 'selada_team_saved_at_v1';
     var DEFAULT_TEAM = [
-        { id: 'm1', name: 'Anggota Tim 1', role: 'IoT Hardware & Firebase', photo: '' },
-        { id: 'm2', name: 'Anggota Tim 2', role: 'Computer Vision (CNN)', photo: '' },
-        { id: 'm3', name: 'Anggota Tim 3', role: 'Time-Series AI (LSTM)', photo: '' },
-        { id: 'm4', name: 'Anggota Tim 4', role: 'Web Dashboard & Backend', photo: '' }
+        { id: 'm1', name: 'Anggota Tim 1', role: 'IoT Hardware & Firebase · NIM -', photo: '' },
+        { id: 'm2', name: 'Anggota Tim 2', role: 'Computer Vision (CNN) · NIM -', photo: '' },
+        { id: 'm3', name: 'Anggota Tim 3', role: 'Time-Series AI (LSTM) & Web · NIM -', photo: '' }
     ];
     function loadTeamMembers() {
         var saved = safeJsonGet(TEAM_KEY);
-        if (Array.isArray(saved) && saved.length) return saved;
+        if (Array.isArray(saved) && saved.length) return saved.slice(0, 3);
         return clone(DEFAULT_TEAM);
     }
-    function saveTeamMembers(list) {
-        safeJsonSet(TEAM_KEY, list);
+    async function saveTeamMembers(list, skipCloud) {
+        var clean3 = (Array.isArray(list) ? list : DEFAULT_TEAM).slice(0, 3);
+        var ts = Date.now();
+        safeJsonSet(TEAM_KEY, clean3);
+        try { localStorage.setItem(TEAM_SAVED_AT_KEY, String(ts)); } catch (e) { }
+        if (skipCloud) return;
+        var payload = { members: clean3, savedAt: ts };
+        if (cam.proxyOk !== false) {
+            try {
+                await fetch(camApiBase() + '/api/team', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                    cache: 'no-store'
+                });
+            } catch (e) { }
+        }
+        try {
+            await fetch(teamCloudUrl(), {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+                keepalive: true
+            });
+        } catch (e) { }
+    }
+    async function syncTeamFromCloud() {
+        var localTs = 0;
+        try { localTs = Number(localStorage.getItem(TEAM_SAVED_AT_KEY) || 0); } catch (e) { }
+        var best = null;
+        if (cam.proxyOk !== false) {
+            try {
+                var r = await fetch(camApiBase() + '/api/team', { cache: 'no-store' });
+                if (r.ok) {
+                    var j = await r.json();
+                    if (j && Array.isArray(j.members) && j.members.length) best = j;
+                }
+            } catch (e) { }
+        }
+        try {
+            var fbR = await fetch(teamCloudUrl(), { cache: 'no-store' });
+            if (fbR.ok) {
+                var fj = await fbR.json();
+                if (fj && Array.isArray(fj.members) && fj.members.length) {
+                    if (!best || Number(fj.savedAt || 0) > Number(best.savedAt || 0)) best = fj;
+                }
+            }
+        } catch (e) { }
+        if (best && Number(best.savedAt || 0) > localTs) {
+            safeJsonSet(TEAM_KEY, best.members.slice(0, 3));
+            try { localStorage.setItem(TEAM_SAVED_AT_KEY, String(best.savedAt)); } catch (e) { }
+            renderTeamSection();
+        }
+    }
+    function resizeTeamPhoto(file) {
+        return new Promise(function (resolve) {
+            var reader = new FileReader();
+            reader.onload = function (ev) {
+                var img = new Image();
+                img.onload = function () {
+                    var MAX = 180;
+                    var scale = Math.min(MAX / img.width, MAX / img.height, 1);
+                    var w = Math.max(1, Math.round(img.width * scale));
+                    var h = Math.max(1, Math.round(img.height * scale));
+                    var cv = document.createElement('canvas');
+                    cv.width = w; cv.height = h;
+                    cv.getContext('2d').drawImage(img, 0, 0, w, h);
+                    try { resolve(cv.toDataURL('image/jpeg', 0.78)); } catch (e) { resolve(ev.target.result); }
+                };
+                img.onerror = function () { resolve(ev.target.result); };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
     }
     function renderTeamSection() {
         var grid = $('#teamCardsGrid');
@@ -3632,7 +3823,7 @@
                     '<div class="team-avatar-wrap">' + avatar + '</div>' +
                     '<div class="team-member-meta">' +
                         '<input type="text" class="team-name-input" data-team-name="' + idx + '" value="' + escHtml(m.name) + '" aria-label="Nama anggota tim ' + (idx + 1) + '">' +
-                        '<span class="team-role-sub">' + escHtml(m.role) + '</span>' +
+                        '<input type="text" class="team-role-input" data-team-role="' + idx + '" value="' + escHtml(m.role) + '" aria-label="Peran/NIM anggota tim ' + (idx + 1) + '">' +
                     '</div>' +
                     '<button type="button" class="btn ghost small team-photo-btn" data-team-photo="' + idx + '">📷 Unggah Foto</button>' +
                 '</div>';
@@ -3655,14 +3846,26 @@
         var activePhotoIdx = 0;
         if (grid) {
             grid.addEventListener('change', function (e) {
-                var inp = e.target.closest('[data-team-name]');
-                if (!inp) return;
-                var idx = Number(inp.getAttribute('data-team-name'));
-                var members = loadTeamMembers();
-                if (members[idx]) {
-                    members[idx].name = inp.value.trim() || ('Anggota Tim ' + (idx + 1));
-                    saveTeamMembers(members);
-                    toast('Nama anggota tim disimpan.');
+                var inpName = e.target.closest('[data-team-name]');
+                if (inpName) {
+                    var idxN = Number(inpName.getAttribute('data-team-name'));
+                    var membersN = loadTeamMembers();
+                    if (membersN[idxN]) {
+                        membersN[idxN].name = inpName.value.trim() || ('Anggota Tim ' + (idxN + 1));
+                        saveTeamMembers(membersN);
+                        toast('Nama anggota tim disimpan & disinkronkan ke Cloud.');
+                    }
+                    return;
+                }
+                var inpRole = e.target.closest('[data-team-role]');
+                if (inpRole) {
+                    var idxR = Number(inpRole.getAttribute('data-team-role'));
+                    var membersR = loadTeamMembers();
+                    if (membersR[idxR]) {
+                        membersR[idxR].role = inpRole.value.trim();
+                        saveTeamMembers(membersR);
+                        toast('Peran/NIM anggota tim disimpan & disinkronkan ke Cloud.');
+                    }
                 }
             });
             grid.addEventListener('click', function (e) {
@@ -3673,20 +3876,17 @@
             });
         }
         if (fileInp) {
-            fileInp.addEventListener('change', function () {
+            fileInp.addEventListener('change', async function () {
                 var f = this.files && this.files[0];
                 if (!f) return;
-                var reader = new FileReader();
-                reader.onload = function (ev) {
-                    var members = loadTeamMembers();
-                    if (members[activePhotoIdx]) {
-                        members[activePhotoIdx].photo = ev.target.result;
-                        saveTeamMembers(members);
-                        renderTeamSection();
-                        toast('Foto profil anggota tim berhasil diperbarui.');
-                    }
-                };
-                reader.readAsDataURL(f);
+                var dataUrl = await resizeTeamPhoto(f);
+                var members = loadTeamMembers();
+                if (members[activePhotoIdx]) {
+                    members[activePhotoIdx].photo = dataUrl;
+                    await saveTeamMembers(members);
+                    renderTeamSection();
+                    toast('Foto profil anggota tim disimpan & disinkronkan lintas perangkat.');
+                }
                 this.value = '';
             });
         }
@@ -3703,6 +3903,7 @@
                 } catch (e) { }
             });
         }
+        syncTeamFromCloud();
     }
     initTeamSection();
     initBackgroundWorker();
