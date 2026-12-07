@@ -1689,6 +1689,9 @@
         if (id === 'pengaturan') fillSettings();
         if (EXT[id] && EXT[id].enter && prevPage !== id) { try { EXT[id].enter(); } catch (e) { console.error(e); } }
         renderAll();
+        if (polling && prevPage !== id && typeof sendDeviceHeartbeat === 'function') {
+            sendDeviceHeartbeat();
+        }
         window.scrollTo(0, 0);
     }
 
@@ -1874,12 +1877,39 @@
     var lastCloudChartRows = [];
     var cloudChartHoverIdx = -1;
 
+    function isCloudDateToday(dateStr) {
+        var todayKey = fmtTimestamp(Date.now()).slice(0, 10);
+        return String(dateStr || '') === todayKey;
+    }
+
+    function catmullRomSvgPath(pts, tension, yMin, yMax) {
+        if (!pts || !pts.length) return '';
+        if (pts.length === 1) return 'M' + pts[0].x.toFixed(1) + ' ' + pts[0].y.toFixed(1);
+        if (pts.length === 2) return 'M' + pts[0].x.toFixed(1) + ' ' + pts[0].y.toFixed(1) + 'L' + pts[1].x.toFixed(1) + ' ' + pts[1].y.toFixed(1);
+        var t = (tension !== undefined) ? tension : 0.38;
+        var clampY = function (v) { return Math.max(yMin, Math.min(yMax, v)); };
+        var d = 'M' + pts[0].x.toFixed(1) + ' ' + pts[0].y.toFixed(1);
+        for (var i = 0; i < pts.length - 1; i++) {
+            var p0 = pts[i === 0 ? 0 : i - 1];
+            var p1 = pts[i];
+            var p2 = pts[i + 1];
+            var p3 = pts[i + 2 < pts.length ? i + 2 : pts.length - 1];
+            var cp1x = p1.x + ((p2.x - p0.x) / 6) * (t * 2);
+            var cp1y = clampY(p1.y + ((p2.y - p0.y) / 6) * (t * 2));
+            var cp2x = p2.x - ((p3.x - p1.x) / 6) * (t * 2);
+            var cp2y = clampY(p2.y - ((p3.y - p1.y) / 6) * (t * 2));
+            d += 'C' + cp1x.toFixed(1) + ' ' + cp1y.toFixed(1) + ',' + cp2x.toFixed(1) + ' ' + cp2y.toFixed(1) + ',' + p2.x.toFixed(1) + ' ' + p2.y.toFixed(1);
+        }
+        return d;
+    }
+
     function renderCloudHistoryChart(rowsForDate, activeDate) {
         var host = $('#cloudHistoryChart');
         var lbl = $('#cloudHistoryChartDateLabel');
         var ro = $('#cloudHistoryChartReadout');
         var unitEl = $('#cloudChartTempUnit');
-        if (lbl) lbl.textContent = fmtDecShort(activeDate) + ' 2026';
+        var isToday = isCloudDateToday(activeDate);
+        if (lbl) lbl.textContent = fmtDecShort(activeDate) + ' 2026' + (isToday ? ' · Live' : ' · Historis');
         if (unitEl) unitEl.textContent = tu();
         if (!host) return;
 
@@ -1891,18 +1921,19 @@
             return;
         }
 
-        var lastR = rowsForDate[rowsForDate.length - 1];
-        var sig = activeDate + '|' + rowsForDate.length + '|' + String(lastR.id || lastR.t || '') + '|' + S.unit + '|' + Math.max(host.clientWidth || 680, 320);
+        var n = rowsForDate.length;
+        var baseW = Math.max(host.clientWidth || 680, 320);
+        var w = Math.max(baseW, n > 14 ? n * 38 : baseW), h = 210;
+        var lastR = rowsForDate[n - 1];
+        var sig = activeDate + '|' + n + '|' + String(lastR.id || lastR.t || '') + '|' + S.unit + '|' + w + '|' + (isToday ? '1' : '0');
         if (sig === lastCloudChartSig && host.querySelector('svg')) {
             return;
         }
         lastCloudChartSig = sig;
         lastCloudChartRows = rowsForDate.slice();
 
-        var w = Math.max(host.clientWidth || 680, 320), h = 210;
         var m = { l: 40, r: 16, t: 16, b: 28 };
         var iw = w - m.l - m.r, ih = h - m.t - m.b;
-        var n = rowsForDate.length;
         var X = function (idx) { return n === 1 ? (m.l + iw / 2) : (m.l + (idx / (n - 1)) * iw); };
         var Y = function (v) { return m.t + (1 - Math.max(0, Math.min(100, v)) / 100) * ih; };
 
@@ -1914,12 +1945,11 @@
 
         var existingSvg = host.querySelector('svg.chc-smooth-svg');
         if (existingSvg && existingSvg.getAttribute('data-date') === String(activeDate) && Number(existingSvg.getAttribute('data-w')) === w) {
-            // Update paths & points smoothly in-place tanpa flicker/reset
             series.forEach(function (sr) {
                 var pEl = existingSvg.querySelector('path[data-series="' + sr.key + '"]');
                 if (pEl && n >= 2) {
-                    var dPath = 'M' + rowsForDate.map(function (r, idx) { return X(idx).toFixed(1) + ' ' + Y(sr.get(r)).toFixed(1); }).join('L');
-                    pEl.setAttribute('d', dPath);
+                    var pts = rowsForDate.map(function (r, idx) { return { x: X(idx), y: Y(sr.get(r)) }; });
+                    pEl.setAttribute('d', catmullRomSvgPath(pts, 0.38, m.t, m.t + ih));
                 }
             });
             var ptsGrp = existingSvg.querySelector('g.chc-points');
@@ -1927,16 +1957,14 @@
                 var pHtml = '';
                 series.forEach(function (sr) {
                     rowsForDate.forEach(function (r, idx) {
-                        if (n <= 40 || idx === n - 1 || idx % Math.ceil(n / 25) === 0) {
-                            pHtml += '<circle cx="' + X(idx).toFixed(1) + '" cy="' + Y(sr.get(r)).toFixed(1) + '" r="' + (n === 1 ? 4.5 : 2.8) + '" fill="' + sr.color + '"/>';
-                        }
+                        pHtml += '<circle cx="' + X(idx).toFixed(1) + '" cy="' + Y(sr.get(r)).toFixed(1) + '" r="' + (n === 1 ? 4.5 : 3) + '" fill="' + sr.color + '"/>';
                     });
                 });
                 ptsGrp.innerHTML = pHtml;
             }
             var xGrp = existingSvg.querySelector('g.chc-xlabels');
             if (xGrp) {
-                var xStep = Math.max(1, Math.floor((n - 1) / (w < 500 ? 3 : 5)));
+                var xStep = Math.max(1, Math.floor((n - 1) / Math.max(4, Math.floor(w / 95))));
                 var xHtml = '';
                 rowsForDate.forEach(function (rw, idx) {
                     if (idx === 0 || idx === n - 1 || (idx % xStep === 0 && n - 1 - idx >= xStep / 2)) {
@@ -1955,7 +1983,7 @@
                 out += '<text x="' + (m.l - 6) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end" fill="#94a3b8" font-size="10">' + tk + '</text>';
             });
 
-            var xStep2 = Math.max(1, Math.floor((n - 1) / (w < 500 ? 3 : 5)));
+            var xStep2 = Math.max(1, Math.floor((n - 1) / Math.max(4, Math.floor(w / 95))));
             out += '<g class="chc-xlabels">';
             rowsForDate.forEach(function (rw, idx) {
                 if (idx === 0 || idx === n - 1 || (idx % xStep2 === 0 && n - 1 - idx >= xStep2 / 2)) {
@@ -1967,17 +1995,14 @@
             out += '</g>';
 
             series.forEach(function (sr) {
-                var dPath2 = n >= 2
-                    ? ('M' + rowsForDate.map(function (r, idx) { return X(idx).toFixed(1) + ' ' + Y(sr.get(r)).toFixed(1); }).join('L'))
-                    : '';
-                out += '<path data-series="' + sr.key + '" d="' + dPath2 + '" fill="none" stroke="' + sr.color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:all .45s ease"/>';
+                var pts2 = rowsForDate.map(function (r, idx) { return { x: X(idx), y: Y(sr.get(r)) }; });
+                var dPath2 = n >= 2 ? catmullRomSvgPath(pts2, 0.38, m.t, m.t + ih) : '';
+                out += '<path data-series="' + sr.key + '" d="' + dPath2 + '" fill="none" stroke="' + sr.color + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="transition:all .45s ease"/>';
             });
             out += '<g class="chc-points">';
             series.forEach(function (sr) {
                 rowsForDate.forEach(function (r, idx) {
-                    if (n <= 40 || idx === n - 1 || idx % Math.ceil(n / 25) === 0) {
-                        out += '<circle cx="' + X(idx).toFixed(1) + '" cy="' + Y(sr.get(r)).toFixed(1) + '" r="' + (n === 1 ? 4.5 : 2.8) + '" fill="' + sr.color + '" style="transition:cx .4s ease, cy .4s ease"/>';
-                    }
+                    out += '<circle cx="' + X(idx).toFixed(1) + '" cy="' + Y(sr.get(r)).toFixed(1) + '" r="' + (n === 1 ? 4.5 : 3) + '" fill="' + sr.color + '" style="transition:cx .4s ease, cy .4s ease"/>';
                 });
             });
             out += '</g>';
@@ -1994,7 +2019,7 @@
                 '<span style="color:#4ade80">Tanah: <b>' + num(row.tanah, 1).replace(/\.0$/, '') + '%</b></span> · ' +
                 '<span style="color:#fb923c">Suhu: <b>' + num(tc(row.suhu), 1) + ' ' + tu() + '</b></span> · ' +
                 '<span style="color:#38bdf8">Udara: <b>' + num(row.udara, 1).replace(/\.0$/, '') + '%</b></span>' +
-                ' <small style="color:var(--muted)">(Live 5d)</small>';
+                (isToday ? ' <small style="color:#4ade80">(Live 5d)</small>' : ' <small style="color:var(--muted)">(Historis)</small>');
         };
         var activeRow = (cloudChartHoverIdx >= 0 && cloudChartHoverIdx < rowsForDate.length)
             ? rowsForDate[cloudChartHoverIdx]
@@ -3471,6 +3496,7 @@
         if (cam.run || cam.live) camDisconnectBackend(S.camIp, false);
         try { runAutoBackup('pagehide'); } catch (e) { }
     });
+    window.addEventListener('beforeunload', sendDeviceOfflineBeacon);
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'hidden') {
             if (autoSync.enabled) {
@@ -3512,21 +3538,33 @@
 
     function detectDeviceType() {
         var ua = navigator.userAgent || '';
-        if (/iPad|Tablet|PlayBook|Silk/i.test(ua)) return 'Tablet';
-        if (/Mobile|Android|iPhone|iPod/i.test(ua)) return 'HP';
-        return 'Laptop/Desktop';
+        var uad = navigator.userAgentData;
+        var touchPts = Number(navigator.maxTouchPoints || 0);
+        var minSide = Math.min(window.screen ? window.screen.width : 1024, window.screen ? window.screen.height : 768);
+        if (/iPad|Tablet|PlayBook|Silk/i.test(ua) || (touchPts > 1 && /Macintosh/i.test(ua)) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) {
+            return 'Tablet';
+        }
+        if ((uad && uad.mobile) || /Mobile|Android|iPhone|iPod/i.test(ua) || (touchPts > 0 && minSide <= 540)) {
+            return 'HP / Smartphone';
+        }
+        return 'Laptop / Desktop (PC)';
     }
 
     function detectDeviceLabel() {
         var ua = navigator.userAgent || '';
-        var os = /Android/i.test(ua) ? 'Android' : (/iPhone|iPad/i.test(ua) ? 'iOS' : (/Windows/i.test(ua) ? 'Windows' : (/Mac/i.test(ua) ? 'macOS' : 'Linux')));
+        var uad = navigator.userAgentData;
+        var plat = (uad && uad.platform) || '';
+        var os = /Android/i.test(ua) || /Android/i.test(plat) ? 'Android'
+            : (/iPhone|iPad|iPod/i.test(ua) || /iOS/i.test(plat) ? 'iOS'
+            : (/Windows/i.test(ua) || /Windows/i.test(plat) ? 'Windows'
+            : (/Mac/i.test(ua) || /macOS/i.test(plat) ? 'macOS' : 'Linux')));
         var br = /Edg/i.test(ua) ? 'Edge' : (/Chrome/i.test(ua) ? 'Chrome' : (/Firefox/i.test(ua) ? 'Firefox' : (/Safari/i.test(ua) ? 'Safari' : 'Browser')));
         return br + ' · ' + os + ' (' + detectDeviceType() + ')';
     }
 
     function presenceCloudUrl(devId) {
         var base = fbBaseUrl().replace(/\/$/, '');
-        return devId ? (base + '/kelompok6_presence/' + encodeURIComponent(devId) + '.json') : (base + '/kelompok6_presence.json');
+        return devId ? (base + '/active_devices/' + encodeURIComponent(devId) + '.json') : (base + '/active_devices.json');
     }
 
     function teamCloudUrl() {
@@ -3600,7 +3638,16 @@
                 }
             } catch (e) { }
         }
-        payload.ip = selfClientIp || payload.ip || 'Cloud';
+        if (!selfClientIp && cam.proxyOk !== false) {
+            try {
+                var ipRes = await fetch(camApiBase() + '/api/client-ip', { cache: 'no-store' });
+                if (ipRes.ok) {
+                    var ipJ = await ipRes.json();
+                    if (ipJ && ipJ.ip) selfClientIp = ipJ.ip;
+                }
+            } catch (e) { }
+        }
+        payload.ip = selfClientIp || payload.ip || 'Lokal';
         try {
             await fetch(presenceCloudUrl(DEVICE_SESSION_ID), {
                 method: 'PUT',
@@ -3612,8 +3659,16 @@
             if (fbRes.ok) {
                 var fbObj = await fbRes.json();
                 if (fbObj && typeof fbObj === 'object') {
-                    var cloudDevs = Object.keys(fbObj).map(function (k) { return fbObj[k]; }).filter(function (d) {
-                        return d && (now - (Number(d.lastSeenMs) || 0)) <= 45000;
+                    var cloudDevs = [];
+                    Object.keys(fbObj).forEach(function (k) {
+                        var d = fbObj[k];
+                        if (!d) return;
+                        if ((now - (Number(d.lastSeenMs) || 0)) <= 20000) {
+                            cloudDevs.push(d);
+                        } else {
+                            // Pembersihan otomatis sesi offline (> 20 detik) dari Firebase RTDB
+                            fetch(presenceCloudUrl(k), { method: 'DELETE' }).catch(function () { });
+                        }
                     });
                     // Gabungkan perangkat dari backend & Firebase RTDB
                     var byId = {};
@@ -3695,11 +3750,11 @@
                 }
                 if (polling && (now - lastChart5sAt) >= 5000) {
                     lastChart5sAt = now;
-                    if (page === 'dashboard') {
-                        renderPermanentCloudTable();
+                    if (page === 'dashboard' && isCloudDateToday(selectedCloudDate)) {
+                        loadCaptured().then(function () { renderPermanentCloudTable(); }).catch(function () { renderPermanentCloudTable(); });
                     }
                 }
-                if (polling && (now - lastPresenceAt) >= 12000) {
+                if (polling && (now - lastPresenceAt) >= 7000) {
                     sendDeviceHeartbeat();
                 }
                 if (polling && (now - lastLiveSyncAt) >= 10000) {
