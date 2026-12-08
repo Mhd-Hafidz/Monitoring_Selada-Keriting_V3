@@ -2,10 +2,9 @@
 (function () {
     'use strict';
 
-    /* ── Konstanta Kematangan 4 Fase (Benih -> Bibit -> Mendekati Panen -> Masa Panen) ── */
-    var STAGE0_MAX = 15;   // < 15%: Benih (0-7 HST)
-    var STAGE1_MAX = 65;   // 15% - < 65%: Bibit (8-27 HST)
-    var STAGE2_MAX = 85;   // 65% - < 85%: Mendekati Panen (28-37 HST), >= 85%: Masa Panen (38-42 HST)
+    /* ── Konstanta Kematangan 3 Fase (Bibit -> Mendekati Panen -> Masa Panen) ── */
+    var STAGE1_MAX = 55;   // < 55%: Bibit (1-21 HST)
+    var STAGE2_MAX = 80;   // 55% - < 80%: Mendekati Panen (22-34 HST), >= 80%: Masa Panen (35-42 HST)
     var SCALE_PX_PER_CM = 40; // 40 piksel per 1 cm kalibrasi standar kamera
 
     /* Palette Warna Segmentasi Semantik */
@@ -88,7 +87,6 @@
     }
 
     function stageInfo(pct) {
-        if (pct < STAGE0_MAX) return { name: 'Benih', color: '#a3e635', short: 'Benih', bg: '#365314' };
         if (pct < STAGE1_MAX) return { name: 'Bibit', color: '#38bdf8', short: 'Bibit', bg: '#0c4a6e' };
         if (pct < STAGE2_MAX) return { name: 'Mendekati Panen', color: '#facc15', short: 'Mendekati Panen', bg: '#713f12' };
         return { name: 'Masa Panen', color: '#10b981', short: 'Masa Panen', bg: '#065f46' };
@@ -128,55 +126,86 @@
         var avgR = totalR / n, avgG = totalG / n, avgB = totalB / n;
         var avgBrightness = (avgR + avgG + avgB) / (3 * 255);
 
-        // Pass 2: Segmentasi daun berbasis Excess Green Index: ExG = 2G - R - B
-        // Piksel diklasifikasikan sebagai daun jika ExG > 15, G > R, dan G > B
+        // Pass 2: Segmentasi daun presisi berbasis ExG (2G - R - B > 15, G > R, G > B) + ruang warna HSV
+        // Spektrum hijau-kekuningan daun selada: Hue 34..165 deg, S >= 0.14, V >= 0.14
+        var rawMask = new Uint8Array(n);
+        var hsvCache = new Float32Array(n * 3);
         for (var j = 0; j < s.length; j += 4) {
             var pixelIdx = j / 4;
-            var px = pixelIdx % w;
-            var py = Math.floor(pixelIdx / w);
-
             var r = s[j], g = s[j + 1], b = s[j + 2];
-            var lum = 0.299 * r + 0.587 * g + 0.114 * b;
             var hsv = rgbToHsv(r, g, b);
             var hue = hsv.h, sat = hsv.s, val = hsv.v;
+            hsvCache[pixelIdx * 3] = hue;
+            hsvCache[pixelIdx * 3 + 1] = sat;
+            hsvCache[pixelIdx * 3 + 2] = val;
 
             var dg = g - avgG;
             varSum += dg * dg;
 
             var exg = 2 * g - r - b;
-            var isLeafPixel = (exg > 15) && (g > r) && (g > b);
+            var inHsvLeafSpectrum = (hue >= 34 && hue <= 165 && sat >= 0.14 && val >= 0.14);
+            var isLeafPixel = (exg > 15) && (g > r) && (g > b) && inHsvLeafSpectrum;
+            if (isLeafPixel) rawMask[pixelIdx] = 1;
+        }
 
-            var color = null;
-            if (!isLeafPixel) {
-                color = PALETTE.bg;
-                counts.bg++;
-            } else {
-                leafMask[pixelIdx] = 1;
-                if (px < minX) minX = px; if (px > maxX) maxX = px;
-                if (py < minY) minY = py; if (py > maxY) maxY = py;
-
-                if (lum < 35 && sat < 0.25) {
-                    color = PALETTE.hole;
-                    counts.hole++;
-                } else if (lum < 78 && r > g * 0.92 && sat >= 0.28) {
-                    color = PALETTE.spot;
-                    counts.spot++;
-                } else if (hue < 56 && val < 0.58) {
-                    color = PALETTE.brown;
-                    counts.brown++;
-                } else if (hue < 64 && sat >= 0.24) {
-                    color = PALETTE.yellow;
-                    counts.yellow++;
-                } else {
-                    color = PALETTE.healthy;
-                    counts.healthy++;
+        // Pass 3: Reduksi noise 3x3 (buang piksel terisolasi dari background/tanah) & klasifikasi warna semantik
+        for (var py = 0; py < h; py++) {
+            for (var px = 0; px < w; px++) {
+                var pIdx = py * w + px;
+                var jj = pIdx * 4;
+                var keepLeaf = false;
+                if (rawMask[pIdx]) {
+                    var nbrs = 0;
+                    for (var dy = -1; dy <= 1; dy++) {
+                        var ny = py + dy;
+                        if (ny < 0 || ny >= h) continue;
+                        for (var dx = -1; dx <= 1; dx++) {
+                            var nx = px + dx;
+                            if (nx < 0 || nx >= w || (dx === 0 && dy === 0)) continue;
+                            if (rawMask[ny * w + nx]) nbrs++;
+                        }
+                    }
+                    keepLeaf = (nbrs >= 2);
                 }
-            }
 
-            d[j]     = color[0];
-            d[j + 1] = color[1];
-            d[j + 2] = color[2];
-            d[j + 3] = 255;
+                var color = null;
+                if (!keepLeaf) {
+                    color = PALETTE.bg;
+                    counts.bg++;
+                } else {
+                    leafMask[pIdx] = 1;
+                    if (px < minX) minX = px; if (px > maxX) maxX = px;
+                    if (py < minY) minY = py; if (py > maxY) maxY = py;
+
+                    var rr = s[jj], gg = s[jj + 1], bb = s[jj + 2];
+                    var lum = 0.299 * rr + 0.587 * gg + 0.114 * bb;
+                    var hVal = hsvCache[pIdx * 3];
+                    var sVal = hsvCache[pIdx * 3 + 1];
+                    var vVal = hsvCache[pIdx * 3 + 2];
+
+                    if (lum < 35 && sVal < 0.25) {
+                        color = PALETTE.hole;
+                        counts.hole++;
+                    } else if (lum < 78 && rr > gg * 0.92 && sVal >= 0.28) {
+                        color = PALETTE.spot;
+                        counts.spot++;
+                    } else if (hVal < 56 && vVal < 0.58) {
+                        color = PALETTE.brown;
+                        counts.brown++;
+                    } else if (hVal < 66 && sVal >= 0.24) {
+                        color = PALETTE.yellow;
+                        counts.yellow++;
+                    } else {
+                        color = PALETTE.healthy;
+                        counts.healthy++;
+                    }
+                }
+
+                d[jj]     = color[0];
+                d[jj + 1] = color[1];
+                d[jj + 2] = color[2];
+                d[jj + 3] = 255;
+            }
         }
 
         dstCtx.putImageData(dstData, 0, 0);
@@ -224,11 +253,11 @@
         var rawK = (0.85 * (leafWidthCm / 20.0) + 0.15 * greenRatio) * 100.0;
         var maturityPct = isLettuce ? clamp(rawK, 0, 100) : 0;
 
-        // Klasifikasi Probabilitas Multi-Kelas 4 Tahap menggunakan Multi-Class Softmax:
-        var pBenih = 0, pPertumbuhan = 0, pMendekati = 0, pSiap = 0;
+        // Klasifikasi Probabilitas Multi-Kelas 3 Tahap menggunakan Multi-Class Softmax:
+        var pPertumbuhan = 0, pMendekati = 0, pSiap = 0;
         if (isLettuce) {
-            var centroids = [8.0, 38.0, 74.0, 92.0];
-            var taus      = [9.0, 18.0, 10.0, 9.0];
+            var centroids = [28.0, 68.0, 90.0];
+            var taus      = [18.0, 12.0, 10.0];
             var tempSoftmax = 2.2;
             var logits = centroids.map(function (mu, cIdx) {
                 var diff = maturityPct - mu;
@@ -237,10 +266,9 @@
             var maxLogit = Math.max.apply(null, logits);
             var exps = logits.map(function (lv) { return Math.exp(lv - maxLogit); });
             var sumExp = exps.reduce(function (a, b) { return a + b; }, 0) || 1;
-            pBenih       = (exps[0] / sumExp) * 100;
-            pPertumbuhan = (exps[1] / sumExp) * 100;
-            pMendekati   = (exps[2] / sumExp) * 100;
-            pSiap        = (exps[3] / sumExp) * 100;
+            pPertumbuhan = (exps[0] / sumExp) * 100;
+            pMendekati   = (exps[1] / sumExp) * 100;
+            pSiap        = (exps[2] / sumExp) * 100;
         }
 
         return {
@@ -267,7 +295,6 @@
             similarityIndex: similarityIndex,
             textureScore: leafDensity,
             stageProbs: {
-                benih: pBenih,
                 bibit: pPertumbuhan,
                 pertumbuhan: pPertumbuhan,
                 mendekati: pMendekati,
@@ -326,7 +353,7 @@
                 return true;
             });
             if (!filtered.length) {
-                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted)">' +
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--muted)">' +
                     (cnnPosNegLogs.length ? 'Tidak ada data pada filter ini.' : 'Belum ada data uji Positif atau Negatif. Masukkan foto di atas untuk mencatat hasil validasi CNN.') +
                     '</td></tr>';
                 return;
@@ -347,6 +374,7 @@
                     '<td>' + escHtml(it.species) + '</td>' +
                     '<td style="font-family:var(--f-mono)"><b>' + Number(it.similarity || 0).toFixed(1) + '%</b></td>' +
                     '<td style="font-size:12px;color:' + (it.positive ? '#86efac' : '#fca5a5') + '">' + escHtml(it.detail) + '</td>' +
+                    '<td style="text-align:center"><button type="button" class="btn-row-del" data-del-posneg="' + escHtml(it.id) + '" title="Hapus entri ini">🗑️ Hapus</button></td>' +
                     '</tr>';
             });
             tbody.innerHTML = html;
@@ -389,16 +417,36 @@
             try { localStorage.setItem(CNN_UPLOADED_TBL_KEY, JSON.stringify(cnnUploadedRows.slice(0, 100))); } catch (e) { }
             try { localStorage.setItem(CNN_COMP_PRED_KEY, JSON.stringify(cnnCompPredRows.slice(0, 100))); } catch (e) { }
         }
+        function getSelectedTrainDate() {
+            var sel = $('#cnnTrainDateSelect');
+            if (sel && sel.value) return sel.value;
+            return window.SeladaDecCalendar ? window.SeladaDecCalendar.fromTimestamp(Date.now()) : '';
+        }
+        function itemTrainDate(it) {
+            if (it && it.trainDate) return it.trainDate;
+            if (it && it.t && window.SeladaDecCalendar) return window.SeladaDecCalendar.fromTimestamp(it.t);
+            return '';
+        }
+        function confirmDlg(title, msg) {
+            if (core && core.confirmAction) return core.confirmAction(title, msg);
+            return Promise.resolve(window.confirm(msg || title));
+        }
+
         function renderStoredPhotosGrid() {
             var grid = $('#cnnStoredPhotosGrid');
             var cntEl = $('#cnnStoredPhotosCount');
             var thumbsEl = $('#cnnTrainedPhotosThumbs');
-            var totalCnt = cnnStoredPhotos.length;
+            var selDate = getSelectedTrainDate();
+            var filteredPhotos = selDate
+                ? cnnStoredPhotos.filter(function (it) { return itemTrainDate(it) === selDate; })
+                : cnnStoredPhotos;
+            var totalCnt = filteredPhotos.length;
             var posCnt = 0, negCnt = 0;
-            cnnStoredPhotos.forEach(function (it) { if (it.isLettuce) posCnt++; else negCnt++; });
+            filteredPhotos.forEach(function (it) { if (it.isLettuce) posCnt++; else negCnt++; });
             if (cntEl) cntEl.textContent = totalCnt + ' foto dilatih';
             if (grid) {
-                grid.textContent = 'Total: ' + totalCnt + ' foto dilatih (Valid: ' + posCnt + ' · Ditolak: ' + negCnt + ')';
+                var dTxt = selDate && window.SeladaDecCalendar ? window.SeladaDecCalendar.formatShort(selDate) : 'Semua';
+                grid.textContent = 'Tanggal ' + dTxt + ': ' + totalCnt + ' foto dilatih (Valid: ' + posCnt + ' · Ditolak: ' + negCnt + ' · Total Semua: ' + cnnStoredPhotos.length + ')';
             }
             if (thumbsEl) {
                 if (!totalCnt) {
@@ -406,15 +454,21 @@
                     thumbsEl.innerHTML = '';
                 } else {
                     thumbsEl.style.display = 'flex';
-                    thumbsEl.innerHTML = cnnStoredPhotos.slice(0, 12).map(function (it) {
+                    thumbsEl.innerHTML = filteredPhotos.slice(0, 24).map(function (it) {
                         var badgeBg = it.isLettuce ? 'rgba(16,185,129,0.22)' : 'rgba(239,68,68,0.22)';
                         var badgeCol = it.isLettuce ? '#4ade80' : '#f87171';
-                        return '<div class="trained-photo-chip" title="' + escHtml(it.file) + '">' +
-                            (it.thumb ? '<img src="' + it.thumb + '" alt="' + escHtml(it.file) + '">' : '<span>🖼️</span>') +
+                        var dateLbl = it.trainDate && window.SeladaDecCalendar
+                            ? window.SeladaDecCalendar.formatShort(it.trainDate)
+                            : new Date(it.t || Date.now()).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+                        var metricTxt = it.isLettuce
+                            ? ('L: ' + Number(it.leafCm || 0).toFixed(1) + 'cm · K: ' + Math.round(Number(it.maturityPct || 0)) + '%')
+                            : 'Ditolak';
+                        return '<div class="trained-photo-chip trained-meta-only" title="' + escHtml(it.file) + '">' +
                             '<div class="tpc-meta">' +
                                 '<b class="tpc-name">' + escHtml(it.file) + '</b>' +
-                                '<span class="tpc-status" style="background:' + badgeBg + ';color:' + badgeCol + '">foto dilatih</span>' +
+                                '<span class="tpc-sub">' + escHtml(dateLbl) + ' · ' + escHtml(metricTxt) + '</span>' +
                             '</div>' +
+                            '<span class="tpc-status" style="background:' + badgeBg + ';color:' + badgeCol + '">foto dilatih</span>' +
                             '<button type="button" class="tpc-del" data-del-photo="' + escHtml(it.id) + '" title="Hapus">&times;</button>' +
                         '</div>';
                     }).join('');
@@ -424,13 +478,18 @@
         function renderUploadedCompTable() {
             var tbody = $('#cnnUploadedCompBody');
             if (!tbody) return;
-            if (!cnnUploadedRows.length) {
-                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:22px;color:var(--muted)">Belum ada foto yang diupload dari CNN. Data foto yang diunggah akan tampil dan tersimpan otomatis di sini.</td></tr>';
+            var selDate = getSelectedTrainDate();
+            var filteredRows = selDate
+                ? cnnUploadedRows.filter(function (it) { return itemTrainDate(it) === selDate; })
+                : cnnUploadedRows;
+            if (!filteredRows.length) {
+                var dTxt = selDate && window.SeladaDecCalendar ? window.SeladaDecCalendar.formatShort(selDate) : '';
+                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:22px;color:var(--muted)">Belum ada foto yang diupload pada tanggal ' + escHtml(dTxt || 'ini') + '. Pilih tanggal lain atau unggah foto baru.</td></tr>';
                 return;
             }
-            tbody.innerHTML = cnnUploadedRows.map(function (it, idx) {
+            tbody.innerHTML = filteredRows.map(function (it, idx) {
                 var dt = new Date(it.t || Date.now());
-                var ts = dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }) + ' ' +
+                var ts = (it.trainDate && window.SeladaDecCalendar ? window.SeladaDecCalendar.formatShort(it.trainDate) : dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })) + ' ' +
                     String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0') + ':' + String(dt.getSeconds()).padStart(2, '0');
                 var stZ = it.isLettuce ? '--ok' : '--bad';
                 return '<tr>' +
@@ -454,21 +513,26 @@
             var fname = file && file.name ? file.name : 'kamera_esp32.jpg';
             var stName = stats.isLettuce ? stageInfo(stats.maturityPct).name : 'Ditolak (Bukan Selada)';
             var now = Date.now();
-            if (dataUrl) {
-                cnnStoredPhotos.unshift({
-                    id: 'ph_' + now + '_' + Math.random().toString(36).slice(2, 5),
-                    t: now,
-                    file: fname,
-                    isLettuce: !!stats.isLettuce,
-                    stageName: stName,
-                    similarity: stats.similarityIndex,
-                    thumb: dataUrl
-                });
-                if (cnnStoredPhotos.length > 24) cnnStoredPhotos = cnnStoredPhotos.slice(0, 24);
-            }
+            var trainDateSel = $('#cnnTrainDateSelect');
+            var activeTrainDate = (trainDateSel && trainDateSel.value)
+                ? trainDateSel.value
+                : (window.SeladaDecCalendar ? window.SeladaDecCalendar.fromTimestamp(now) : '');
+            cnnStoredPhotos.unshift({
+                id: 'ph_' + now + '_' + Math.random().toString(36).slice(2, 5),
+                t: now,
+                trainDate: activeTrainDate,
+                file: fname,
+                isLettuce: !!stats.isLettuce,
+                leafCm: stats.isLettuce ? Number(stats.leafWidthCm.toFixed(2)) : 0,
+                maturityPct: stats.isLettuce ? Math.round(stats.maturityPct || 0) : 0,
+                stageName: stName,
+                similarity: stats.similarityIndex
+            });
+            if (cnnStoredPhotos.length > 50) cnnStoredPhotos = cnnStoredPhotos.slice(0, 50);
             var rowRec = {
                 id: 'ur_' + now + '_' + Math.random().toString(36).slice(2, 5),
                 t: now,
+                trainDate: activeTrainDate,
                 file: fname,
                 soil: soilV,
                 hum: humV,
@@ -617,17 +681,15 @@
             var host = $('#cnnProbChartSvg');
             if (!host) return;
             var vals = isLettuce && stageProbs ? [
-                Number(stageProbs.benih || 0),
                 Number(stageProbs.bibit || stageProbs.pertumbuhan || 0),
                 Number(stageProbs.mendekati || 0),
                 Number(stageProbs.siap || 0)
-            ] : [0, 0, 0, 0];
+            ] : [0, 0, 0];
 
             var cats = [
-                { name: 'Benih', hst: '0–7 HST', cTop: '#bef264', cBot: '#65a30d', text: '#a3e635' },
-                { name: 'Bibit', hst: '8–27 HST', cTop: '#38bdf8', cBot: '#0284c7', text: '#38bdf8' },
-                { name: 'Mendekati Panen', hst: '28–37 HST', cTop: '#facc15', cBot: '#ca8a04', text: '#facc15' },
-                { name: 'Masa Panen', hst: '38–42 HST', cTop: '#4ade80', cBot: '#15803d', text: '#4ade80' }
+                { name: 'Bibit', hst: '1–21 HST', cTop: '#38bdf8', cBot: '#0284c7', text: '#38bdf8' },
+                { name: 'Mendekati Panen', hst: '22–34 HST', cTop: '#facc15', cBot: '#ca8a04', text: '#facc15' },
+                { name: 'Masa Panen', hst: '35–42 HST', cTop: '#4ade80', cBot: '#15803d', text: '#4ade80' }
             ];
             var maxVal = Math.max.apply(null, vals);
             var winIdx = maxVal > 0 ? vals.indexOf(maxVal) : -1;
@@ -679,11 +741,11 @@
 
             var dropZone = $('#cnnDropZone');
             var fileInput = $('#cnnFileInput');
-            var multiInput = $('#cnnMultiFileInput');
             var folderInput = $('#cnnFolderInput');
+            var zipInput = $('#cnnZipInput');
             var btnSingle = $('#btnCnnSingleUpload');
             var btnMulti = $('#btnCnnMultiUpload');
-            var btnFolder = $('#btnCnnFolderUpload');
+            var btnZip = $('#btnCnnZipUpload');
             var camBtn      = $('#cnnCamCapture');
             var resetBtn  = $('#cnnReset');
 
@@ -691,6 +753,45 @@
                 if (!f) return false;
                 if (f.type && f.type.indexOf('image/') === 0) return true;
                 return /\.(jpe?g|png|webp|bmp|gif)$/i.test(f.name || '');
+            }
+
+            async function dataUrlToFile(dataUrl, fname, mime) {
+                var res = await fetch(dataUrl);
+                var blob = await res.blob();
+                return new File([blob], fname, { type: mime || blob.type || 'image/jpeg' });
+            }
+
+            async function handleZipFile(zipFile) {
+                if (!zipFile) return;
+                var batchEl = $('#cnnBatchStatus');
+                if (batchEl) {
+                    batchEl.style.display = 'block';
+                    batchEl.className = 'msg';
+                    batchEl.textContent = '🗜️ Mengekstrak gambar dari ZIP: ' + zipFile.name + '...';
+                }
+                core.toast('🗜️ Mengekstrak gambar dari file ZIP...');
+                try {
+                    var apiBase = core.cameraApiBase ? core.cameraApiBase() : '';
+                    var fd = new FormData();
+                    fd.append('file', zipFile);
+                    var res = await fetch(apiBase + '/api/cnn/extract-zip', { method: 'POST', body: fd });
+                    var j = await res.json();
+                    if (!res.ok || !j.ok || !Array.isArray(j.files) || !j.files.length) {
+                        throw new Error((j && j.message) || 'Tidak ada berkas gambar di dalam ZIP.');
+                    }
+                    var extractedFiles = [];
+                    for (var i = 0; i < j.files.length; i++) {
+                        var item = j.files[i];
+                        extractedFiles.push(await dataUrlToFile(item.dataUrl, item.name, item.mime));
+                    }
+                    await handleBatchFiles(extractedFiles, 'File ZIP: ' + zipFile.name);
+                } catch (err) {
+                    if (batchEl) {
+                        batchEl.className = 'msg err';
+                        batchEl.textContent = '⛔ Gagal mengekstrak ZIP: ' + (err.message || err);
+                    }
+                    core.toast('⛔ Gagal mengekstrak ZIP: ' + (err.message || err));
+                }
             }
 
             async function handleBatchFiles(fileList, sourceLabel) {
@@ -726,25 +827,25 @@
                 core.toast('Selesai melatih ' + imgs.length + ' foto (' + okCnt + ' valid, ' + rejCnt + ' ditolak).');
             }
 
-            /* Dropzone & tombol pilihan upload (satuan, banyak gambar, 1 folder penuh) */
+            /* Dropzone & 3 tombol pilihan upload (1 Gambar, Banyak Gambar Folder, 1 File ZIP) */
             if (dropZone && fileInput) {
                 dropZone.addEventListener('click', function () { fileInput.click(); });
                 fileInput.addEventListener('change', function () {
-                    if (this.files && this.files.length) handleBatchFiles(this.files, 'Upload Satuan');
+                    if (this.files && this.files.length) handleBatchFiles(this.files, '1 Gambar');
                     this.value = '';
                 });
                 if (btnSingle) btnSingle.addEventListener('click', function () { fileInput.click(); });
-                if (btnMulti && multiInput) {
-                    btnMulti.addEventListener('click', function () { multiInput.click(); });
-                    multiInput.addEventListener('change', function () {
-                        if (this.files && this.files.length) handleBatchFiles(this.files, 'Banyak Gambar');
+                if (btnMulti && folderInput) {
+                    btnMulti.addEventListener('click', function () { folderInput.click(); });
+                    folderInput.addEventListener('change', function () {
+                        if (this.files && this.files.length) handleBatchFiles(this.files, 'Banyak Gambar (Folder)');
                         this.value = '';
                     });
                 }
-                if (btnFolder && folderInput) {
-                    btnFolder.addEventListener('click', function () { folderInput.click(); });
-                    folderInput.addEventListener('change', function () {
-                        if (this.files && this.files.length) handleBatchFiles(this.files, '1 Folder Penuh');
+                if (btnZip && zipInput) {
+                    btnZip.addEventListener('click', function () { zipInput.click(); });
+                    zipInput.addEventListener('change', function () {
+                        if (this.files && this.files[0]) handleZipFile(this.files[0]);
                         this.value = '';
                     });
                 }
@@ -763,7 +864,10 @@
                 });
                 dropZone.addEventListener('drop', function (e) {
                     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-                        handleBatchFiles(e.dataTransfer.files, 'Drag & Drop');
+                        var files = Array.prototype.slice.call(e.dataTransfer.files);
+                        var zipF = files.filter(function (f) { return /\.zip$/i.test(f.name || ''); })[0];
+                        if (zipF) handleZipFile(zipF);
+                        else handleBatchFiles(files, 'Drag & Drop');
                     }
                 });
             }
@@ -828,63 +932,118 @@
             }
             var pnClear = $('#cnnPosNegClear');
             if (pnClear) {
-                pnClear.addEventListener('click', function () {
+                pnClear.addEventListener('click', async function () {
+                    if (!cnnPosNegLogs.length) { core.toast('Log validasi Positif/Negatif sudah kosong.'); return; }
+                    var ok = await confirmDlg('Hapus Semua Log Validasi CNN', 'Hapus seluruh riwayat data Positif & Negatif validasi citra CNN?');
+                    if (!ok) return;
                     cnnPosNegLogs = [];
                     savePosNegLogs();
                     renderPosNegTable();
                     if (core && core.backupNow) core.backupNow('cnn_clear_log');
-                    core.toast('Riwayat data uji Positif/Negatif dihapus.');
+                    core.toast('🗑️ Seluruh riwayat data uji Positif/Negatif berhasil dihapus.');
+                });
+            }
+            if ($('#cnnPosNegBody')) {
+                $('#cnnPosNegBody').addEventListener('click', async function (e) {
+                    var delBtn = e.target.closest('[data-del-posneg]');
+                    if (!delBtn) return;
+                    var ok = await confirmDlg('Hapus Entri Validasi', 'Hapus 1 entri dari tabel Data Positif & Negatif?');
+                    if (!ok) return;
+                    var id = delBtn.getAttribute('data-del-posneg');
+                    cnnPosNegLogs = cnnPosNegLogs.filter(function (x) { return x.id !== id; });
+                    savePosNegLogs();
+                    renderPosNegTable();
+                    if (core && core.backupNow) core.backupNow('cnn_posneg_del');
+                    core.toast('🗑️ 1 entri validasi citra CNN berhasil dihapus.');
+                });
+            }
+            var trainDateSel = $('#cnnTrainDateSelect');
+            if (trainDateSel && window.SeladaDecCalendar) {
+                var decDates = window.SeladaDecCalendar.getDates();
+                var defDate = window.SeladaDecCalendar.fromTimestamp(Date.now());
+                trainDateSel.innerHTML = decDates.map(function (dk) {
+                    return '<option value="' + dk + '"' + (dk === defDate ? ' selected' : '') + '>' + window.SeladaDecCalendar.formatFull(dk) + '</option>';
+                }).join('');
+                trainDateSel.addEventListener('change', function () {
+                    renderStoredPhotosGrid();
+                    renderUploadedCompTable();
+                    core.toast('📅 Filter Tanggal Latih CNN: ' + window.SeladaDecCalendar.formatFull(this.value));
                 });
             }
             loadStoredPhotosAndRows();
             if ($('#btnCnnPosNegExcel')) $('#btnCnnPosNegExcel').addEventListener('click', downloadPosNegExcel);
             if ($('#btnCnnUploadedExcel')) $('#btnCnnUploadedExcel').addEventListener('click', downloadUploadedCompExcel);
+            if ($('#btnCnnUploadedClearAll')) {
+                $('#btnCnnUploadedClearAll').addEventListener('click', async function () {
+                    if (!cnnUploadedRows.length) {
+                        core.toast('Tabel data foto yang diupload dari CNN sudah kosong.');
+                        return;
+                    }
+                    var ok = await confirmDlg('Hapus Semua Data Foto CNN', 'Apakah Anda yakin ingin menghapus seluruh ' + cnnUploadedRows.length + ' baris data pada Tabel Data Foto yang Diupload dari CNN?');
+                    if (!ok) return;
+                    cnnUploadedRows = [];
+                    saveStoredPhotosAndRows();
+                    renderUploadedCompTable();
+                    if (core && core.backupNow) core.backupNow('cnn_uploaded_clear_all');
+                    core.toast('🗑️ Seluruh data pada Tabel Foto Upload CNN berhasil dihapus.');
+                });
+            }
             if ($('#btnCnnCompPredExcel')) $('#btnCnnCompPredExcel').addEventListener('click', downloadCompPredExcel);
             if ($('#btnCnnClearPhotos')) {
-                $('#btnCnnClearPhotos').addEventListener('click', function () {
+                $('#btnCnnClearPhotos').addEventListener('click', async function () {
                     if (!cnnStoredPhotos.length) {
                         core.toast('Tidak ada foto dilatih yang tersimpan.');
                         return;
                     }
+                    var ok = await confirmDlg('Hapus 1 Foto Dilatih', 'Hapus foto dilatih terbaru dari daftar?');
+                    if (!ok) return;
                     var removed = cnnStoredPhotos.shift();
                     saveStoredPhotosAndRows();
                     renderStoredPhotosGrid();
                     if (core && core.backupNow) core.backupNow('cnn_photo_del');
-                    core.toast('1 foto dilatih dihapus (' + (removed.file || 'foto') + '). Tersisa: ' + cnnStoredPhotos.length + ' foto.');
+                    core.toast('🗑️ 1 foto dilatih dihapus (' + (removed.file || 'foto') + '). Tersisa: ' + cnnStoredPhotos.length + ' foto.');
                 });
             }
             if ($('#cnnTrainedPhotosThumbs')) {
-                $('#cnnTrainedPhotosThumbs').addEventListener('click', function (e) {
+                $('#cnnTrainedPhotosThumbs').addEventListener('click', async function (e) {
                     var b = e.target.closest('[data-del-photo]');
                     if (!b) return;
+                    var ok = await confirmDlg('Hapus Foto Dilatih', 'Hapus entri foto dilatih ini?');
+                    if (!ok) return;
                     var id = b.getAttribute('data-del-photo');
                     cnnStoredPhotos = cnnStoredPhotos.filter(function (it) { return it.id !== id; });
                     saveStoredPhotosAndRows();
                     renderStoredPhotosGrid();
+                    if (core && core.backupNow) core.backupNow('cnn_photo_del');
+                    core.toast('🗑️ 1 entri foto dilatih berhasil dihapus.');
                 });
             }
             if ($('#cnnCompPredBody')) {
-                $('#cnnCompPredBody').addEventListener('click', function (e) {
+                $('#cnnCompPredBody').addEventListener('click', async function (e) {
                     var b = e.target.closest('[data-del-comp-pred]');
                     if (!b) return;
+                    var ok = await confirmDlg('Hapus Baris Prediksi', 'Hapus 1 baris data prediksi perbandingan ini?');
+                    if (!ok) return;
                     var id = b.getAttribute('data-del-comp-pred');
                     cnnCompPredRows = cnnCompPredRows.filter(function (it) { return it.id !== id; });
                     saveStoredPhotosAndRows();
                     renderCompPredTable();
                     if (core && core.backupNow) core.backupNow('cnn_comp_del');
-                    core.toast('1 baris tabel prediksi perbandingan dihapus.');
+                    core.toast('🗑️ 1 baris tabel prediksi perbandingan berhasil dihapus.');
                 });
             }
             if ($('#cnnUploadedCompBody')) {
-                $('#cnnUploadedCompBody').addEventListener('click', function (e) {
+                $('#cnnUploadedCompBody').addEventListener('click', async function (e) {
                     var b = e.target.closest('[data-del-uploaded-cnn]');
                     if (!b) return;
+                    var ok = await confirmDlg('Hapus Data Foto Upload CNN', 'Hapus 1 baris data foto upload CNN ini?');
+                    if (!ok) return;
                     var id = b.getAttribute('data-del-uploaded-cnn');
                     cnnUploadedRows = cnnUploadedRows.filter(function (it) { return it.id !== id; });
                     saveStoredPhotosAndRows();
                     renderUploadedCompTable();
                     if (core && core.backupNow) core.backupNow('cnn_uploaded_del');
-                    core.toast('1 baris foto upload CNN dihapus.');
+                    core.toast('🗑️ 1 baris foto upload CNN berhasil dihapus.');
                 });
             }
             if ($('#cnnStoredPhotosGrid')) {
@@ -1073,8 +1232,13 @@
 
             // Expose globally & save to localStorage for Report Modal
             var stageName = stats.isLettuce ? stageInfo(stats.maturityPct).name : 'Tidak Dikenali';
+            var trainDateSel = $('#cnnTrainDateSelect');
+            var activeTrainDate = (trainDateSel && trainDateSel.value)
+                ? trainDateSel.value
+                : (window.SeladaDecCalendar ? window.SeladaDecCalendar.fromTimestamp(Date.now()) : '');
             var cnnDataPayload = {
                 file: file ? file.name : 'citra_selada.jpg',
+                trainDate: activeTrainDate,
                 isLettuce: stats.isLettuce,
                 similarityIndex: stats.similarityIndex,
                 leafWidthPx: stats.isLettuce ? stats.leafWidthPx : 0,
@@ -1084,7 +1248,6 @@
                 maturityPct: Math.round(stats.maturityPct),
                 stageName: stageName,
                 probs: {
-                    benih: (stats.stageProbs.benih || 0).toFixed(1),
                     bibit: (stats.stageProbs.bibit || stats.stageProbs.pertumbuhan).toFixed(1),
                     pertumbuhan: stats.stageProbs.pertumbuhan.toFixed(1),
                     mendekati: stats.stageProbs.mendekati.toFixed(1),

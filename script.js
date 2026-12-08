@@ -96,8 +96,8 @@
     function stageForHst(hst, target) {
         var tgt = Number(target || S.harvestDay || 42);
         var pct = Math.min(100, Math.round((Math.max(1, hst) / Math.max(1, tgt)) * 100));
-        var name = hst <= 10 ? 'Benih' : (hst <= 24 ? 'Bibit' : (hst <= 34 ? 'Mendekati Panen' : 'Masa Panen'));
-        var col = hst <= 24 ? '--ok' : (hst <= 34 ? '--dry' : '--bad');
+        var name = hst <= 21 ? 'Bibit' : (hst <= 34 ? 'Mendekati Panen' : 'Siap Panen');
+        var col = hst <= 21 ? '--ok' : (hst <= 34 ? '--dry' : '--bad');
         return { name: name, pct: pct, color: col };
     }
     function fmtDate(t) { return new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }); }
@@ -110,6 +110,39 @@
         var d = document.createElement('div'); d.className = 'toast'; d.textContent = msg;
         $('#toasts').appendChild(d);
         setTimeout(function () { d.remove(); }, 5000);
+    }
+    function confirmAction(title, msg, opts) {
+        opts = opts || {};
+        var bd = $('#seladaConfirmBackdrop');
+        if (!bd) return Promise.resolve(window.confirm(msg || title));
+        if ($('#seladaConfirmTitle')) $('#seladaConfirmTitle').textContent = title || '⚠️ Konfirmasi Aksi';
+        if ($('#seladaConfirmMsg')) $('#seladaConfirmMsg').textContent = msg || 'Apakah Anda yakin ingin melanjutkan tindakan ini?';
+        var okBtn = $('#seladaConfirmOk');
+        var cancelBtn = $('#seladaConfirmCancel');
+        var closeBtn = $('#seladaConfirmClose');
+        if (okBtn) {
+            okBtn.textContent = opts.okText || 'Ya, Lanjutkan';
+            okBtn.style.background = opts.okColor || '#ef4444';
+            okBtn.style.borderColor = opts.okColor || '#ef4444';
+        }
+        bd.hidden = false;
+        return new Promise(function (resolve) {
+            var done = function (val) {
+                bd.hidden = true;
+                if (okBtn) okBtn.removeEventListener('click', onOk);
+                if (cancelBtn) cancelBtn.removeEventListener('click', onCancel);
+                if (closeBtn) closeBtn.removeEventListener('click', onCancel);
+                bd.removeEventListener('click', onBd);
+                resolve(val);
+            };
+            var onOk = function () { done(true); };
+            var onCancel = function () { done(false); };
+            var onBd = function (ev) { if (ev.target === bd) done(false); };
+            if (okBtn) okBtn.addEventListener('click', onOk);
+            if (cancelBtn) cancelBtn.addEventListener('click', onCancel);
+            if (closeBtn) closeBtn.addEventListener('click', onCancel);
+            bd.addEventListener('click', onBd);
+        });
     }
     function avg(a) { var s = 0; a.forEach(function (v) { s += v; }); return a.length ? s / a.length : 0; }
 
@@ -264,7 +297,7 @@
         var rawMat = Number(r.maturity);
         var matVal = (rawMat > 0 && !(rawMat < stg.pct && hstVal >= 11)) ? rawMat : stg.pct;
         var rawLstm = r.lstm ? String(r.lstm) : '';
-        var lstmStr = (rawLstm && !(hstVal >= 11 && rawLstm.toLowerCase().indexOf('benih') === 0)) ? rawLstm : (stg.name + ' (' + hstVal + ' HST · ' + matVal + '%)');
+        var lstmStr = (rawLstm && rawLstm.toLowerCase().indexOf('benih') !== 0) ? rawLstm : (stg.name + ' (' + hstVal + ' HST · ' + matVal + '%)');
         var isPump = r.pump !== undefined ? !!r.pump : (String(r.pumpLabel || '').toLowerCase() === 'menyala' || tanah <= S.dry);
         return {
             id: String(r.id || fallbackKey || ('cap_' + tMs)),
@@ -1368,6 +1401,8 @@
         }
         if (idx < 0) return;
         var target = capturedRows[idx];
+        var ok = await confirmAction('Hapus Data Permanen', 'Hapus 1 baris data sensor pada ' + (target.ts || fmtTimestamp(target.t)) + ' WIB?');
+        if (!ok) return;
         var delKey = target.fbKey || target.id;
         capturedRows.splice(idx, 1);
         saveCapturedLocal();
@@ -1876,6 +1911,57 @@
     var lastCloudChartSig = '';
     var lastCloudChartRows = [];
     var cloudChartHoverIdx = -1;
+    var cloudChartPlayback = { playing: true, cursor: -1, lastDate: '' };
+
+    function updateCloudChartPlayhead() {
+        var host = $('#cloudHistoryChart');
+        var ro = $('#cloudHistoryChartReadout');
+        var rows = lastCloudChartRows;
+        if (!host || !rows || !rows.length) return;
+        var svg = host.querySelector('svg.chc-smooth-svg');
+        if (!svg) return;
+        var n = rows.length;
+        var w = Number(svg.getAttribute('data-w')) || Math.max(host.clientWidth || 680, 320);
+        var h = 210, m = { l: 40, r: 16, t: 16, b: 28 };
+        var iw = w - m.l - m.r;
+        var X = function (idx) { return n === 1 ? (m.l + iw / 2) : (m.l + (idx / (n - 1)) * iw); };
+        var idx = cloudChartHoverIdx >= 0 && cloudChartHoverIdx < n
+            ? cloudChartHoverIdx
+            : (cloudChartPlayback.cursor >= 0 && cloudChartPlayback.cursor < n ? cloudChartPlayback.cursor : n - 1);
+        var row = rows[idx];
+        var guide = svg.querySelector('.chc-guide');
+        if (guide) {
+            guide.setAttribute('x1', X(idx).toFixed(1));
+            guide.setAttribute('x2', X(idx).toFixed(1));
+            guide.setAttribute('visibility', 'visible');
+        }
+        if (ro && row) {
+            var ts = row.ts || fmtTimestamp(row.t);
+            var isToday = isCloudDateToday(svg.getAttribute('data-date'));
+            var modeTag = cloudChartHoverIdx >= 0
+                ? ' <small style="color:#38bdf8">(Hover)</small>'
+                : (cloudChartPlayback.playing
+                    ? ' <small style="color:#4ade80">(▶️ Live 1d/s · ' + (idx + 1) + '/' + n + ')</small>'
+                    : ' <small style="color:#facc15">(⏸️ Dijeda · ' + (idx + 1) + '/' + n + ')</small>');
+            ro.innerHTML = '<span><b>' + escHtml(ts) + ' WIB</b></span> · ' +
+                '<span style="color:#4ade80">Tanah: <b>' + num(row.tanah, 1).replace(/\.0$/, '') + '%</b></span> · ' +
+                '<span style="color:#fb923c">Suhu: <b>' + num(tc(row.suhu), 1) + ' ' + tu() + '</b></span> · ' +
+                '<span style="color:#38bdf8">Udara: <b>' + num(row.udara, 1).replace(/\.0$/, '') + '%</b></span>' +
+                modeTag + (isToday ? '' : ' <small style="color:var(--muted)">· Historis</small>');
+        }
+    }
+
+    function stepCloudChartPlayback1s() {
+        if (!cloudChartPlayback.playing || cloudChartHoverIdx >= 0) return;
+        var rows = lastCloudChartRows;
+        if (!rows || !rows.length) return;
+        if (cloudChartPlayback.cursor < 0 || cloudChartPlayback.cursor >= rows.length - 1) {
+            cloudChartPlayback.cursor = 0;
+        } else {
+            cloudChartPlayback.cursor += 1;
+        }
+        updateCloudChartPlayhead();
+    }
 
     function isCloudDateToday(dateStr) {
         var todayKey = fmtTimestamp(Date.now()).slice(0, 10);
@@ -2012,19 +2098,13 @@
             host.innerHTML = '<svg class="chc-smooth-svg" data-date="' + escHtml(activeDate) + '" data-w="' + w + '" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" style="display:block;font-family:var(--f-mono)">' + out + '</svg>';
         }
 
-        var setChartReadout = function (row) {
-            if (!ro || !row) return;
-            var ts = row.ts || fmtTimestamp(row.t);
-            ro.innerHTML = '<span><b>' + escHtml(ts) + ' WIB</b></span> · ' +
-                '<span style="color:#4ade80">Tanah: <b>' + num(row.tanah, 1).replace(/\.0$/, '') + '%</b></span> · ' +
-                '<span style="color:#fb923c">Suhu: <b>' + num(tc(row.suhu), 1) + ' ' + tu() + '</b></span> · ' +
-                '<span style="color:#38bdf8">Udara: <b>' + num(row.udara, 1).replace(/\.0$/, '') + '%</b></span>' +
-                (isToday ? ' <small style="color:#4ade80">(Live 5d)</small>' : ' <small style="color:var(--muted)">(Historis)</small>');
-        };
-        var activeRow = (cloudChartHoverIdx >= 0 && cloudChartHoverIdx < rowsForDate.length)
-            ? rowsForDate[cloudChartHoverIdx]
-            : rowsForDate[rowsForDate.length - 1];
-        setChartReadout(activeRow);
+        if (cloudChartPlayback.lastDate !== String(activeDate)) {
+            cloudChartPlayback.lastDate = String(activeDate);
+            cloudChartPlayback.cursor = Math.max(0, rowsForDate.length - 1);
+        } else if (cloudChartPlayback.cursor >= rowsForDate.length || cloudChartPlayback.cursor < 0) {
+            cloudChartPlayback.cursor = Math.max(0, rowsForDate.length - 1);
+        }
+        updateCloudChartPlayhead();
 
         var svg = host.querySelector('svg');
         var guide = svg && svg.querySelector('.chc-guide');
@@ -2044,15 +2124,11 @@
                     if (dd < bestD) { bestD = dd; best = idx; }
                 }
                 cloudChartHoverIdx = best;
-                guide.setAttribute('x1', cX(best).toFixed(1));
-                guide.setAttribute('x2', cX(best).toFixed(1));
-                guide.setAttribute('visibility', 'visible');
-                setChartReadout(curRows[best]);
+                updateCloudChartPlayhead();
             };
             var onLeave = function () {
                 cloudChartHoverIdx = -1;
-                guide.setAttribute('visibility', 'hidden');
-                if (lastCloudChartRows.length) setChartReadout(lastCloudChartRows[lastCloudChartRows.length - 1]);
+                updateCloudChartPlayhead();
             };
             hit.addEventListener('pointermove', onMove);
             hit.addEventListener('pointerdown', onMove);
@@ -2180,7 +2256,7 @@
             var calcH = calcHst(row.t);
             var hstVal = (Number(row.hst) > 0 && !(Number(row.hst) <= 10 && calcH >= 11)) ? Number(row.hst) : calcH;
             var stg = stageForHst(hstVal);
-            var lstmLabel = (row.lstm && !(hstVal >= 11 && String(row.lstm).toLowerCase().indexOf('benih') === 0))
+            var lstmLabel = (row.lstm && String(row.lstm).toLowerCase().indexOf('benih') !== 0)
                 ? row.lstm
                 : (stg.name + ' (' + hstVal + ' HST · ' + stg.pct + '%)');
             hRows += '<tr>' +
@@ -2863,7 +2939,7 @@
             '   - Indeks Tinggi    : ' + (cnn.leafHeightCm ? cnn.leafHeightCm + ' cm' : '0.00 cm') + '\n' +
             '   - Lebar Daun       : ' + (cnn.leafWidthCm ? cnn.leafWidthCm + ' cm' : '0.0 cm') + '\n' +
             '   - Fase Kematangan  : ' + (cnn.stageName || 'Standby (0%)') + ' (' + (cnn.maturityPct || 0) + '%)\n' +
-            '   - Probabilitas     : Benih ' + (cnn.probs && cnn.probs.benih ? cnn.probs.benih : 0) + '%, Bibit ' + (cnn.probs ? (cnn.probs.bibit || cnn.probs.pertumbuhan) : 0) + '%, Mendekati Panen ' + (cnn.probs ? cnn.probs.mendekati : 0) + '%, Masa Panen ' + (cnn.probs ? cnn.probs.siap : 0) + '%'
+            '   - Probabilitas     : Bibit ' + (cnn.probs ? (cnn.probs.bibit || cnn.probs.pertumbuhan) : 0) + '%, Mendekati Panen ' + (cnn.probs ? cnn.probs.mendekati : 0) + '%, Masa Panen ' + (cnn.probs ? cnn.probs.siap : 0) + '%'
         ) : '   - Analisis CNN     : Belum ada citra daun selada dianalisis (0%). Menunggu unggahan foto.';
 
         var sensorSection = hasRealSensor ? (
@@ -3389,6 +3465,44 @@
                 try { await exportBackupJsonManual(); } finally { this.disabled = false; }
             });
         }
+        if ($('#btnCloudChartPlayPause')) {
+            $('#btnCloudChartPlayPause').addEventListener('click', function () {
+                cloudChartPlayback.playing = !cloudChartPlayback.playing;
+                this.textContent = cloudChartPlayback.playing ? '⏸️ Jeda' : '▶️ Lanjut';
+                updateCloudChartPlayhead();
+                toast(cloudChartPlayback.playing ? '▶️ Pemutaran grafik riwayat live dilanjutkan (1 detik).' : '⏸️ Pemutaran grafik riwayat dijeda.');
+            });
+        }
+        if ($('#btnBackupSourceZip')) {
+            $('#btnBackupSourceZip').addEventListener('click', async function () {
+                var ok = await confirmAction(
+                    'Backup Source Code Proyek (ZIP)',
+                    'Kompres dan unduh seluruh file source code proyek (HTML, CSS, JS, Python, JSON) ke dalam satu arsip ZIP?',
+                    { okText: '📦 Unduh ZIP', okColor: '#7c3aed' }
+                );
+                if (!ok) return;
+                this.disabled = true;
+                toast('📦 Mengompres source code proyek ke ZIP...');
+                try {
+                    var res = await fetch(camApiBase() + '/api/backup/source-zip', { cache: 'no-store' });
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    var blob = await res.blob();
+                    var fname = 'monitoring_selada_source_' + new Date().toISOString().slice(0, 10) + '.zip';
+                    var a = document.createElement('a');
+                    a.href = URL.createObjectURL(blob);
+                    a.download = fname;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+                    toast('✅ Backup Source Code (ZIP) berhasil diunduh: ' + fname);
+                } catch (err) {
+                    toast('❌ Gagal mengunduh Backup Source Code ZIP: ' + (err.message || err));
+                } finally {
+                    this.disabled = false;
+                }
+            });
+        }
         if ($('#btnBackupRestore')) {
             $('#btnBackupRestore').addEventListener('click', async function () {
                 this.disabled = true;
@@ -3419,6 +3533,7 @@
         dur: dur,
         avg: avg,
         toast: toast,
+        confirmAction: confirmAction,
         zone: zone,
         ZN: ZN,
         pushTime: pushTime,
@@ -3742,6 +3857,9 @@
             bgWorker = new Worker(url);
             bgWorker.onmessage = function (ev) {
                 var now = (ev && ev.data && ev.data.now) || Date.now();
+                if (polling && page === 'dashboard') {
+                    stepCloudChartPlayback1s();
+                }
                 if (autoSync.enabled) {
                     updateAutoSyncStatusUI();
                     if (autoSync.started && !autoSync.busy && autoSync.nextSyncAt > 0 && now >= autoSync.nextSyncAt) {
@@ -3946,7 +4064,9 @@
             });
         }
         if ($('#btnResetLocalCache')) {
-            $('#btnResetLocalCache').addEventListener('click', function () {
+            $('#btnResetLocalCache').addEventListener('click', async function () {
+                var ok = await confirmAction('Reset Cache Lokal', 'Bersihkan seluruh cache lokal browser (kecuali sesi login) dan muat ulang halaman?');
+                if (!ok) return;
                 try {
                     Object.keys(localStorage).forEach(function (k) {
                         if (k.indexOf('selada') === 0 && k !== 'selada-auth-v2') {

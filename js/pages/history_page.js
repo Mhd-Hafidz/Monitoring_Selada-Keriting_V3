@@ -94,8 +94,8 @@
                 var znName = z === 'ok' ? 'Normal' : (z === 'dry' ? 'Kering' : 'Basah');
                 var calcH = core.calcHst ? core.calcHst(r.t) : 11;
                 var hstVal = (Number(r.hst) > 0 && !(Number(r.hst) <= 10 && calcH >= 11)) ? Number(r.hst) : calcH;
-                var stg = core.stageForHst ? core.stageForHst(hstVal) : { name: hstVal <= 10 ? 'Benih' : 'Bibit', pct: Math.min(100, Math.round(hstVal * 100 / 42)), color: '--ok' };
-                var lstmLabel = (r.lstm && !(hstVal >= 11 && String(r.lstm).toLowerCase().indexOf('benih') === 0))
+                var stg = core.stageForHst ? core.stageForHst(hstVal) : { name: hstVal <= 21 ? 'Bibit' : (hstVal <= 34 ? 'Mendekati Panen' : 'Siap Panen'), pct: Math.min(100, Math.round(hstVal * 100 / 42)), color: '--ok' };
+                var lstmLabel = (r.lstm && String(r.lstm).toLowerCase().indexOf('benih') !== 0)
                     ? r.lstm
                     : (stg.name + ' (' + hstVal + ' HST · ' + stg.pct + '%)');
 

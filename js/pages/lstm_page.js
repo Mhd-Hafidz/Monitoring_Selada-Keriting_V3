@@ -52,7 +52,6 @@
 
     function stageForDay(dayVal) {
         var d = clampDap(dayVal);
-        if (d <= 7)  return { name: 'Benih', color: '--ok', short: 'Benih', badgeColor: '#a3e635', badgeBg: 'rgba(163,230,53,0.16)' };
         if (d <= 21) return { name: 'Bibit', color: '--ok', short: 'Bibit', badgeColor: '#38bdf8', badgeBg: 'rgba(56,189,248,0.16)' };
         if (d <= 34) return { name: 'Mendekati Panen', color: '--dry', short: 'Mendekati Panen', badgeColor: '#facc15', badgeBg: 'rgba(234,179,8,0.16)' };
         return { name: 'Siap Panen', color: '--bad', short: 'Siap Panen', badgeColor: '#4ade80', badgeBg: 'rgba(34,197,94,0.22)' };
@@ -60,9 +59,8 @@
 
     function growthCategory(pct, dayVal) {
         if (dayVal !== undefined && dayVal !== null) return stageForDay(dayVal);
-        if (pct < 18) return stageForDay(5);
-        if (pct < 52) return stageForDay(15);
-        if (pct < 82) return stageForDay(28);
+        if (pct < 55) return stageForDay(15);
+        if (pct < 80) return stageForDay(28);
         return stageForDay(40);
     }
 
@@ -104,8 +102,12 @@
         var $ = function (s) { return document.querySelector(s); };
         var TIMELINE_KEY = 'selada_lstm_cnn_timeline_v2';
         var DAP_STORAGE_KEY = 'selada_current_dap_v1';
+        var AUTO_DAP_KEY = 'selada_lstm_auto_dap_v1';
 
         var DEFAULT_DAP = 1;
+        var autoDapMode = (function () {
+            try { return localStorage.getItem(AUTO_DAP_KEY) === '1'; } catch (e) { return false; }
+        })();
         var harvestDay = HARVEST_TARGET_DEFAULT;
         var cardImages = { 1: null, 2: null, 3: null, 4: null };
         var cnnTimeline = {
@@ -117,6 +119,7 @@
             lastImgDataUrl: '',
             slots: { 1: null, 2: null, 3: null, 4: null },
             byDate: {},
+            curvePoints: {},
             deletedSlots: {},
             deletedForecastSteps: {},
             dailyForecast: [],
@@ -256,8 +259,27 @@
                 timestamp: ts
             };
 
-            // Pertahankan DAP Controller pada hari aktif saat ini (mulai Hari 1, tidak melompat ke DAP 30)
-            cnnTimeline.sliderDay = clampDap(cnnTimeline.sliderDay || DEFAULT_DAP);
+            // Rekam titik progres CNN pada kurva longitudinal (siklus 1-42 hari)
+            var curDay = clampDap(cnnTimeline.sliderDay || DEFAULT_DAP);
+            if (!cnnTimeline.curvePoints || typeof cnnTimeline.curvePoints !== 'object') cnnTimeline.curvePoints = {};
+            cnnTimeline.curvePoints[curDay] = {
+                day: curDay,
+                pct: Math.round(Number(cnn.maturityPct || dapToMaturity(curDay))),
+                date: targetIso,
+                ts: ts
+            };
+
+            // Jika Mode DAP Otomatis ON, majukan siklus hari & tanggal ke hari berikutnya secara berurutan
+            if (autoDapMode && !opts.silent) {
+                curDay = clampDap(curDay + 1);
+                cnnTimeline.sliderDay = curDay;
+                cnnTimeline.sliderActive = true;
+                if (window.SeladaDecCalendar) {
+                    cnnTimeline.inputDate = window.SeladaDecCalendar.shiftValidDate(targetIso, 1);
+                }
+            } else {
+                cnnTimeline.sliderDay = curDay;
+            }
 
             var out = runTimeDistributedCnnLstm(cnn, undefined, cnnTimeline.sliderDay, cnnTimeline.inputDate);
 
@@ -329,6 +351,7 @@
                         cnnTimeline.lastImgDataUrl = parsedTl.lastImgDataUrl || '';
                         cnnTimeline.slots = parsedTl.slots || { 1: null, 2: null, 3: null, 4: null };
                         cnnTimeline.byDate = (parsedTl.byDate && typeof parsedTl.byDate === 'object') ? parsedTl.byDate : {};
+                        cnnTimeline.curvePoints = (parsedTl.curvePoints && typeof parsedTl.curvePoints === 'object') ? parsedTl.curvePoints : {};
                         cnnTimeline.deletedSlots = (parsedTl.deletedSlots && typeof parsedTl.deletedSlots === 'object') ? parsedTl.deletedSlots : {};
                         cnnTimeline.deletedForecastSteps = (parsedTl.deletedForecastSteps && typeof parsedTl.deletedForecastSteps === 'object') ? parsedTl.deletedForecastSteps : {};
                         cnnTimeline.dailyForecast = Array.isArray(parsedTl.dailyForecast) ? parsedTl.dailyForecast : [];
@@ -822,12 +845,15 @@
             var seq = (dailyForecastRows && dailyForecastRows.length) ? dailyForecastRows : computeDailyForecastRows();
             var seqMap = {};
             seq.forEach(function (rw) { seqMap[rw.dap] = rw.pct; });
+            var cPts = (cnnTimeline && cnnTimeline.curvePoints) || {};
 
             var pts = [];
             for (var d = 1; d <= totalDays; d++) {
                 var pv;
                 if (d === eff.day) {
                     pv = eff.pct;
+                } else if (cPts[d] && cPts[d].pct !== undefined) {
+                    pv = Number(cPts[d].pct);
                 } else if (seqMap[d] !== undefined) {
                     pv = seqMap[d];
                 } else if (d < eff.day) {
@@ -837,7 +863,7 @@
                     var ratio = (d - eff.day) / remDays;
                     pv = eff.pct + (100 - eff.pct) * ratio;
                 }
-                pts.push({ d: d, pct: Math.min(100, Math.max(0, pv)) });
+                pts.push({ d: d, pct: Math.min(100, Math.max(0, pv)), hasCnn: !!(cPts[d] && cPts[d].pct !== undefined) });
             }
 
             var histPts = pts.filter(function (p) { return p.d <= eff.day; });
@@ -851,6 +877,13 @@
                 var fd = 'M' + futPts.map(function (p) { return X(p.d).toFixed(1) + ' ' + Y(p.pct).toFixed(1); }).join('L');
                 out += '<path d="' + fd + '" fill="none" stroke="#facc15" stroke-width="2" stroke-dasharray="5 3" stroke-linecap="round"/>';
             }
+
+            // Plot titik real hasil upload CNN di kurva longitudinal
+            pts.forEach(function (p) {
+                if (p.hasCnn) {
+                    out += '<circle cx="' + X(p.d).toFixed(1) + '" cy="' + Y(p.pct).toFixed(1) + '" r="4.2" fill="#4ade80" stroke="#052e16" stroke-width="1.2"/>';
+                }
+            });
 
             // Highlight T+1 .. T+4 forward points on the curve
             seq.forEach(function (rw) {
@@ -982,6 +1015,28 @@
                     setDapValue((Number(cnnTimeline.sliderDay) || DEFAULT_DAP) + 1);
                 });
             }
+            function syncAutoDapToggleUI() {
+                var btn = $('#btnLstmAutoDapToggle');
+                var bdg = $('#lstmAutoDapBadge');
+                if (btn) {
+                    btn.classList.toggle('is-on', !!autoDapMode);
+                    btn.setAttribute('aria-checked', String(!!autoDapMode));
+                }
+                if (bdg) {
+                    bdg.textContent = autoDapMode ? 'AUTO DAP: ON' : 'AUTO DAP: OFF';
+                }
+            }
+            syncAutoDapToggleUI();
+            if ($('#btnLstmAutoDapToggle')) {
+                $('#btnLstmAutoDapToggle').addEventListener('click', function () {
+                    autoDapMode = !autoDapMode;
+                    try { localStorage.setItem(AUTO_DAP_KEY, autoDapMode ? '1' : '0'); } catch (e) { }
+                    syncAutoDapToggleUI();
+                    core.toast(autoDapMode
+                        ? '🔄 Mode DAP Otomatis ON: siklus maju otomatis setelah setiap upload CNN.'
+                        : '✋ Mode DAP Manual OFF: atur hari & tanggal secara manual.');
+                });
+            }
             if ($('#lstmDayInput')) {
                 $('#lstmDayInput').addEventListener('change', function () {
                     setDapValue(this.value);
@@ -1063,8 +1118,12 @@
             }
 
             if ($('#btnLstmClearAllDays')) {
-                $('#btnLstmClearAllDays').addEventListener('click', function () {
-                    clearAllCards('Semua kartu prediksi LSTM berhasil dihapus.');
+                $('#btnLstmClearAllDays').addEventListener('click', async function () {
+                    var ok = core.confirmAction
+                        ? await core.confirmAction('Hapus Semua Prediksi LSTM', 'Hapus seluruh kartu prediksi 4 hari ke depan (T+1 s.d. T+4) dan reset ke Standby?')
+                        : window.confirm('Hapus semua kartu prediksi LSTM?');
+                    if (!ok) return;
+                    clearAllCards('🗑️ Semua kartu prediksi LSTM berhasil dihapus.');
                 });
             }
 

@@ -465,11 +465,14 @@
                                         Tanah (%), Suhu Udara (&deg;C), dan Kelembapan Udara (%) pada tanggal terpilih
                                     </p>
                                 </div>
-                                <div class="chc-legend">
+                                <div class="chc-legend" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
                                     <span class="chc-leg-item"><i style="background:#22c55e"></i> Tanah (%)</span>
                                     <span class="chc-leg-item"><i style="background:#f97316"></i> Suhu (<span
                                             id="cloudChartTempUnit">&deg;C</span>)</span>
                                     <span class="chc-leg-item"><i style="background:#38bdf8"></i> Udara (%)</span>
+                                    <button class="btn ghost small" type="button" id="btnCloudChartPlayPause"
+                                        style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;font-weight:600"
+                                        title="Jeda atau lanjutkan pemutaran grafik live tiap 1 detik">⏸️ Jeda</button>
                                 </div>
                             </div>
                             <div class="chc-readout" id="cloudHistoryChartReadout">Arahkan kursor ke titik grafik untuk
@@ -859,6 +862,16 @@
                             </div>
                             <p class="hint" id="lstmAgeHint">Gunakan tombol &minus; / + atau ketik langsung angka DAP
                                 (1&ndash;42) untuk memantau proyeksi 4 hari ke depan.</p>
+                            <div class="field"
+                                style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">
+                                <div class="t"><b>Mode DAP Otomatis (Upload CNN)</b><span>ON: maju otomatis per tanggal saat upload CNN &bull; OFF: atur manual.</span></div>
+                                <div class="ctl">
+                                    <button class="autosync-mini-toggle" type="button" id="btnLstmAutoDapToggle" role="switch" aria-checked="false" title="Aktifkan/Nonaktifkan kemajuan hari otomatis setelah upload CNN">
+                                        <span class="ast-track" aria-hidden="true"><span class="ast-thumb"></span></span>
+                                        <b id="lstmAutoDapBadge">AUTO DAP: OFF</b>
+                                    </button>
+                                </div>
+                            </div>
                             <div class="field"
                                 style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">
                                 <div class="t"><b>Target Siklus Panen (DAP)</b><span>Dibatasi ketat 1&ndash;42 hari
@@ -1381,7 +1394,7 @@
                                 <h2 style="display:flex;align-items:center;gap:8px">
                                     <span>🕹️</span> Upload Gambar
                                 </h2>
-                                <span class="label" style="font-size:11px">JPG / PNG · Satuan / Banyak / Folder</span>
+                                <span class="label" style="font-size:11px">JPG / PNG / ZIP &middot; 1 Gambar / Folder / ZIP</span>
                             </div>
 
                             <!-- Dropzone matching user screenshot -->
@@ -1393,13 +1406,12 @@
                                             d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
                                     </svg>
                                 </div>
-                                <b>Klik untuk pilih foto selada (satuan) atau seret banyak file</b>
-                                <p>JPG / PNG (Maks 10 MB per foto)</p>
+                                <b>Klik untuk pilih foto selada atau seret file gambar / ZIP ke sini</b>
+                                <p>JPG / PNG / ZIP (Maks 10 MB per foto)</p>
                                 <input type="file" id="cnnFileInput" accept="image/*" style="display:none">
-                                <input type="file" id="cnnMultiFileInput" accept="image/*" multiple
-                                    style="display:none">
                                 <input type="file" id="cnnFolderInput" accept="image/*" webkitdirectory directory
                                     multiple style="display:none">
+                                <input type="file" id="cnnZipInput" accept=".zip,application/zip" style="display:none">
                             </div>
 
                             <!-- Pilihan Tanggal Latih (26 Hari Kerja Desember, Tanpa Minggu) -->
@@ -1412,14 +1424,14 @@
                                     style="flex:1;min-width:150px;max-width:240px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--surface-1, #0b1411);color:var(--fg);font-family:var(--f-mono);font-size:12px"></select>
                             </div>
 
-                            <!-- Tombol Multi-Upload & Pilih 1 Folder Penuh -->
+                            <!-- 3 Opsi Upload: 1 Gambar, Banyak Gambar (Folder), 1 File ZIP -->
                             <div class="cnn-upload-mode-bar">
                                 <button class="btn ghost small cnn-upload-mode-btn" type="button"
                                     id="btnCnnSingleUpload">🖼️ Pilih 1 Gambar</button>
                                 <button class="btn ghost small cnn-upload-mode-btn is-multi" type="button"
-                                    id="btnCnnMultiUpload">🗂️ Pilih Banyak Gambar</button>
+                                    id="btnCnnMultiUpload">📁 Pilih Banyak Gambar (Folder)</button>
                                 <button class="btn ghost small cnn-upload-mode-btn is-folder" type="button"
-                                    id="btnCnnFolderUpload">📁 Pilih 1 Folder</button>
+                                    id="btnCnnZipUpload">🗜️ Pilih 1 File ZIP</button>
                             </div>
 
                             <div id="cnnUploadPreview" style="display:none;margin-top:8px">
@@ -1540,7 +1552,7 @@
                                     </div>
                                     <small class="hint"
                                         style="font-size:11.5px;margin:3px 0 8px;display:block">Distribusi probabilitas
-                                        4 fase berurutan (Benih &rarr; Bibit &rarr; Mendekati Panen &rarr; Masa
+                                        3 fase berurutan (Bibit &rarr; Mendekati Panen &rarr; Masa
                                         Panen):</small>
                                 </div>
                                 <div id="cnnProbChartSvg" style="width:100%;min-height:215px"></div>
@@ -1734,8 +1746,12 @@
                                 <p class="hint" style="font-size:12.5px;margin-top:3px">Riwayat parameter foto selada
                                     keriting yang diunggah dan dibandingkan terhadap standar ideal siap panen.</p>
                             </div>
-                            <button class="btn ghost small" type="button" id="btnCnnUploadedExcel"
-                                style="border-color:#22c55e;color:#4ade80;font-weight:600">📊 Download Excel</button>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                                <button class="btn ghost small" type="button" id="btnCnnUploadedExcel"
+                                    style="border-color:#22c55e;color:#4ade80;font-weight:600">📊 Download Excel</button>
+                                <button class="btn ghost small" type="button" id="btnCnnUploadedClearAll"
+                                    style="color:var(--bad);border-color:rgba(239,68,68,0.35)">🗑️ Hapus Semua Data</button>
+                            </div>
                         </div>
                         <div class="tablewrap"
                             style="overflow-x:auto;margin-top:12px;border:1px solid var(--line);border-radius:8px;max-height:320px;overflow-y:auto">
@@ -2123,8 +2139,8 @@
                                 <dd>Selada Keriting (<i>Lactuca sativa var. crispa</i>) &mdash; Tolak non-selada pada
                                     CNN</dd>
                                 <dt>Siklus Tanaman</dt>
-                                <dd>42 Hari Panen: Benih (1&ndash;10 HST) &rarr; Bibit (11&ndash;24 HST) &rarr;
-                                    Mendekati Panen (25&ndash;34 HST) &rarr; Masa Panen (35&ndash;42 HST)</dd>
+                                <dd>42 Hari Panen: Bibit (1&ndash;21 HST) &rarr;
+                                    Mendekati Panen (22&ndash;34 HST) &rarr; Siap Panen (35&ndash;42 HST)</dd>
                                 <dt>Dataset Master</dt>
                                 <dd>Terstruktur berurutan dengan Timestamp &amp; HST (Target Master: 1.664 data
                                     permanen)</dd>
@@ -2410,6 +2426,8 @@
                                         (.json)</button>
                                     <button class="btn ghost small" type="button" id="btnBackupRestore">♻️ Pulihkan
                                         Backup</button>
+                                    <button class="btn ghost small" type="button" id="btnBackupSourceZip"
+                                        style="border-color:#a78bfa;color:#c4b5fd;font-weight:600">📦 Backup Source Code (ZIP)</button>
                                 </div>
                             </article>
                         </aside>
@@ -2726,6 +2744,23 @@
             </div>
             <div class="cam-zoom-stage" id="camZoomStage">
                 <img id="camZoomImg" alt="Pratinjau gambar diperbesar">
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= MODAL KONFIRMASI AKSI HAPUS / BACKUP ================= -->
+    <div class="lstm-modal-backdrop" id="seladaConfirmBackdrop" hidden>
+        <div class="lstm-modal-dialog" role="alertdialog" aria-modal="true" aria-labelledby="seladaConfirmTitle" style="max-width:440px">
+            <div class="lstm-modal-header">
+                <h3 id="seladaConfirmTitle" style="margin:0;font-size:15px">⚠️ Konfirmasi Aksi</h3>
+                <button class="modal-close-btn" type="button" id="seladaConfirmClose" aria-label="Tutup">&times;</button>
+            </div>
+            <div style="padding:16px;font-size:13px;line-height:1.5;color:var(--fg)" id="seladaConfirmMsg">
+                Apakah Anda yakin ingin melanjutkan tindakan ini?
+            </div>
+            <div style="padding:12px 16px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px">
+                <button class="btn ghost small" type="button" id="seladaConfirmCancel">Batal</button>
+                <button class="btn small" type="button" id="seladaConfirmOk" style="background:#ef4444;border-color:#ef4444;color:#fff;font-weight:600">Ya, Lanjutkan</button>
             </div>
         </div>
     </div>
