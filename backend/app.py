@@ -1,5 +1,6 @@
 """Server pengolahan data Smart Monitoring Selada Keriting (Flask).
 Menjalankan: python app.py  ->  http://localhost:5000  (juga melayani antarmuka web dari folder induk)."""
+import base64
 import csv
 import io
 import json
@@ -7,6 +8,7 @@ import math
 import os
 import threading
 import time
+import zipfile
 from datetime import date, datetime, timedelta, timezone
 
 from flask import Flask, Response, jsonify, request, send_from_directory
@@ -288,14 +290,12 @@ def _calc_hst(ms, plant_date_str=DEFAULT_PLANT_DATE):
 
 def _stage_for_hst(hst, target=DEFAULT_HARVEST_DAY):
     pct = min(100, round((max(1, int(hst)) / max(1, int(target))) * 100))
-    if hst <= 10:
-        st = "Benih"
-    elif hst <= 24:
+    if hst <= 21:
         st = "Bibit"
     elif hst <= 34:
         st = "Mendekati Panen"
     else:
-        st = "Masa Panen"
+        st = "Siap Panen"
     return st, pct
 
 
@@ -1070,6 +1070,92 @@ def export_backup_py():
         mimetype="text/x-python; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{fname}"', "Cache-Control": "no-store"},
     )
+
+
+@app.get("/api/backup/source-zip")
+def export_source_zip():
+    """Kompres seluruh file source code proyek ke dalam satu arsip ZIP (mengecualikan folder sampah)."""
+    exclude_dirs = {"__pycache__", ".pytest_cache", "node_modules", ".git", ".venv", "venv", "backups"}
+    exclude_exts = {".pyc", ".pyo", ".zip"}
+    buf = io.BytesIO()
+    file_count = 0
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for dirpath, dirnames, filenames in os.walk(ROOT):
+            dirnames[:] = [d for d in dirnames if d not in exclude_dirs and not d.startswith(".")]
+            for fn in filenames:
+                low = fn.lower()
+                if any(low.endswith(ext) for ext in exclude_exts):
+                    continue
+                full_path = os.path.join(dirpath, fn)
+                rel_path = os.path.relpath(full_path, ROOT).replace("\\", "/")
+                if os.path.getsize(full_path) > 15 * 1024 * 1024:
+                    continue
+                try:
+                    zf.write(full_path, rel_path)
+                    file_count += 1
+                except OSError:
+                    continue
+    buf.seek(0)
+    fname = f"monitoring_selada_source_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
+    return Response(
+        buf.getvalue(),
+        mimetype="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{fname}"',
+            "X-Zip-File-Count": str(file_count),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.post("/api/cnn/extract-zip")
+def cnn_extract_zip():
+    """Ekstrak gambar (.jpg/.png/.webp/.bmp) dari file ZIP yang diunggah di halaman CNN."""
+    raw_bytes = None
+    if "file" in request.files:
+        raw_bytes = request.files["file"].read()
+    else:
+        b = body()
+        b64 = b.get("zipBase64") or ""
+        if b64:
+            if "," in b64:
+                b64 = b64.split(",", 1)[1]
+            raw_bytes = base64.b64decode(b64)
+    if not raw_bytes:
+        raise MLError("bad_request", "File ZIP tidak ditemukan atau kosong.", status=400)
+    if len(raw_bytes) > 60 * 1024 * 1024:
+        raise MLError("bad_request", "Ukuran file ZIP melebihi batas 60 MB.", status=400)
+
+    mime_map = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".bmp": "image/bmp",
+    }
+    extracted = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                name = os.path.basename(info.filename)
+                if not name or name.startswith("._") or "__MACOSX" in info.filename:
+                    continue
+                ext = os.path.splitext(name)[1].lower()
+                if ext not in mime_map:
+                    continue
+                if info.file_size > 12 * 1024 * 1024:
+                    continue
+                img_bytes = zf.read(info)
+                data_url = f"data:{mime_map[ext]};base64,{base64.b64encode(img_bytes).decode('ascii')}"
+                extracted.append({"name": name, "mime": mime_map[ext], "dataUrl": data_url})
+                if len(extracted) >= 60:
+                    break
+    except zipfile.BadZipFile as exc:
+        raise MLError("bad_zip", "File ZIP rusak atau tidak valid.", status=400) from exc
+
+    return ok({"ok": True, "count": len(extracted), "files": extracted})
 
 
 def _is_auto_camera_req(b=None):
