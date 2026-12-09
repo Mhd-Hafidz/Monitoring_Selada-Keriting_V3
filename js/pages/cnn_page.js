@@ -761,29 +761,91 @@
                 return new File([blob], fname, { type: mime || blob.type || 'image/jpeg' });
             }
 
+            async function extractZipClientFallback(zipFile) {
+                var buf = await zipFile.arrayBuffer();
+                var dv = new DataView(buf);
+                var u8 = new Uint8Array(buf);
+                var eocdOffset = -1;
+                for (var p = u8.length - 22; p >= Math.max(0, u8.length - 65557); p--) {
+                    if (dv.getUint32(p, true) === 0x06054b50) { eocdOffset = p; break; }
+                }
+                if (eocdOffset < 0) throw new Error('Struktur Central Directory ZIP tidak ditemukan.');
+                var cdOffset = dv.getUint32(eocdOffset + 16, true);
+                var cdTotal = dv.getUint16(eocdOffset + 10, true);
+                var dec = new TextDecoder('utf-8');
+                var outFiles = [];
+                var ptr = cdOffset;
+                for (var idx = 0; idx < cdTotal && ptr + 46 <= u8.length; idx++) {
+                    if (dv.getUint32(ptr, true) !== 0x02014b50) break;
+                    var method = dv.getUint16(ptr + 10, true);
+                    var compSize = dv.getUint32(ptr + 20, true);
+                    var fnLen = dv.getUint16(ptr + 28, true);
+                    var exLen = dv.getUint16(ptr + 30, true);
+                    var cmLen = dv.getUint16(ptr + 32, true);
+                    var lfhOff = dv.getUint32(ptr + 42, true);
+                    var rel = dec.decode(u8.subarray(ptr + 46, ptr + 46 + fnLen)).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+                    ptr += 46 + fnLen + exLen + cmLen;
+                    if (!rel || rel.endsWith('/')) continue;
+                    var parts = rel.split('/').filter(Boolean);
+                    if (parts.some(function (seg) { return seg === '__MACOSX' || seg.indexOf('.') === 0 || seg.toLowerCase() === 'thumbs.db'; })) continue;
+                    var name = parts[parts.length - 1];
+                    if (!/\.(jpe?g|png|webp|bmp)$/i.test(name)) continue;
+                    if (dv.getUint32(lfhOff, true) !== 0x04034b50) continue;
+                    var lFn = dv.getUint16(lfhOff + 26, true);
+                    var lEx = dv.getUint16(lfhOff + 28, true);
+                    var dataStart = lfhOff + 30 + lFn + lEx;
+                    var rawSlice = u8.subarray(dataStart, dataStart + compSize);
+                    var fileBytes = null;
+                    if (method === 0) {
+                        fileBytes = rawSlice;
+                    } else if (method === 8 && typeof DecompressionStream !== 'undefined') {
+                        var ds = new DecompressionStream('deflate-raw');
+                        var ab = await new Response(new Blob([rawSlice]).stream().pipeThrough(ds)).arrayBuffer();
+                        fileBytes = new Uint8Array(ab);
+                    }
+                    if (fileBytes && fileBytes.length) {
+                        var ext = name.split('.').pop().toLowerCase();
+                        var mime = ext === 'png' ? 'image/png' : (ext === 'webp' ? 'image/webp' : (ext === 'bmp' ? 'image/bmp' : 'image/jpeg'));
+                        outFiles.push(new File([fileBytes], name, { type: mime }));
+                    }
+                    if (outFiles.length >= 120) break;
+                }
+                return outFiles;
+            }
+
             async function handleZipFile(zipFile) {
                 if (!zipFile) return;
                 var batchEl = $('#cnnBatchStatus');
                 if (batchEl) {
                     batchEl.style.display = 'block';
                     batchEl.className = 'msg';
-                    batchEl.textContent = '🗜️ Mengekstrak gambar dari ZIP: ' + zipFile.name + '...';
+                    batchEl.textContent = '🗜️ Mengekstrak gambar dari ZIP (termasuk subfolder): ' + zipFile.name + '...';
                 }
-                core.toast('🗜️ Mengekstrak gambar dari file ZIP...');
+                core.toast('🗜️ Mengekstrak gambar dari file ZIP: ' + zipFile.name + '...');
                 try {
-                    var apiBase = core.cameraApiBase ? core.cameraApiBase() : '';
-                    var fd = new FormData();
-                    fd.append('file', zipFile);
-                    var res = await fetch(apiBase + '/api/cnn/extract-zip', { method: 'POST', body: fd });
-                    var j = await res.json();
-                    if (!res.ok || !j.ok || !Array.isArray(j.files) || !j.files.length) {
-                        throw new Error((j && j.message) || 'Tidak ada berkas gambar di dalam ZIP.');
+                    var extractedFiles = null;
+                    try {
+                        var apiBase = core.cameraApiBase ? core.cameraApiBase() : '';
+                        var fd = new FormData();
+                        fd.append('file', zipFile);
+                        var res = await fetch(apiBase + '/api/cnn/extract-zip', { method: 'POST', body: fd });
+                        var j = await res.json();
+                        if (res.ok && j.ok && Array.isArray(j.files)) {
+                            extractedFiles = [];
+                            for (var i = 0; i < j.files.length; i++) {
+                                var item = j.files[i];
+                                extractedFiles.push(await dataUrlToFile(item.dataUrl, item.name, item.mime));
+                            }
+                        }
+                    } catch (srvErr) {
+                        extractedFiles = await extractZipClientFallback(zipFile);
                     }
-                    var extractedFiles = [];
-                    for (var i = 0; i < j.files.length; i++) {
-                        var item = j.files[i];
-                        extractedFiles.push(await dataUrlToFile(item.dataUrl, item.name, item.mime));
+                    if (!extractedFiles || !extractedFiles.length) {
+                        throw new Error('Tidak ada berkas gambar valid (.jpg/.png/.webp/.bmp) di dalam ZIP.');
                     }
+                    var selDate = getSelectedTrainDate();
+                    var dateTxt = selDate && window.SeladaDecCalendar ? window.SeladaDecCalendar.formatShort(selDate) : 'aktif';
+                    core.toast('📦 ' + extractedFiles.length + ' foto berhasil diekstrak dari ZIP (Tanggal Latih: ' + dateTxt + ').');
                     await handleBatchFiles(extractedFiles, 'File ZIP: ' + zipFile.name);
                 } catch (err) {
                     if (batchEl) {
