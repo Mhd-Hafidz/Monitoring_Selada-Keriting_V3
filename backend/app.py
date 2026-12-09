@@ -1136,21 +1136,29 @@ def cnn_extract_zip():
     extracted = []
     try:
         with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
-            for info in zf.infolist():
+            infos = sorted(zf.infolist(), key=lambda x: x.filename.replace("\\", "/"))
+            for info in infos:
                 if info.is_dir():
                     continue
-                name = os.path.basename(info.filename)
-                if not name or name.startswith("._") or "__MACOSX" in info.filename:
+                rel = info.filename.replace("\\", "/").strip("/")
+                if not rel:
                     continue
+                parts = [p for p in rel.split("/") if p]
+                if not parts:
+                    continue
+                # Abaikan folder sistem (__MACOSX) serta file/folder tersembunyi (., ._, .DS_Store, Thumbs.db)
+                if any(p == "__MACOSX" or p.startswith(".") or p.lower() == "thumbs.db" for p in parts):
+                    continue
+                name = parts[-1]
                 ext = os.path.splitext(name)[1].lower()
                 if ext not in mime_map:
                     continue
-                if info.file_size > 12 * 1024 * 1024:
+                if info.file_size <= 0 or info.file_size > 12 * 1024 * 1024:
                     continue
                 img_bytes = zf.read(info)
                 data_url = f"data:{mime_map[ext]};base64,{base64.b64encode(img_bytes).decode('ascii')}"
-                extracted.append({"name": name, "mime": mime_map[ext], "dataUrl": data_url})
-                if len(extracted) >= 60:
+                extracted.append({"name": name, "relPath": rel, "mime": mime_map[ext], "dataUrl": data_url})
+                if len(extracted) >= 120:
                     break
     except zipfile.BadZipFile as exc:
         raise MLError("bad_zip", "File ZIP rusak atau tidak valid.", status=400) from exc
