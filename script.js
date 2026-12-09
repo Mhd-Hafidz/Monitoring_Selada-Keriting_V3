@@ -1393,6 +1393,7 @@
     }
 
     async function deleteCaptured(id) {
+        if (isReadOnly()) { toast('Mode User (Read-Only): Hanya Admin yang dapat menghapus data.'); return; }
         var idx = -1;
         for (var i = 0; i < capturedRows.length; i++) {
             if (String(capturedRows[i].id) === String(id) || String(capturedRows[i].fbKey || '') === String(id)) {
@@ -1426,6 +1427,7 @@
     }
 
     async function clearCaptured() {
+        if (isReadOnly()) { toast('Mode User (Read-Only): Hanya Admin yang dapat menghapus data.'); return; }
         capturedRows = [];
         cloudPage = 1;
         lastRenderedCloudSig = '';
@@ -1437,6 +1439,97 @@
         try { await fetch(camApiBase() + '/api/captured', { method: 'DELETE' }); } catch (e) { }
         updateAutoSyncStatusUI();
         renderAll();
+    }
+
+    async function rapikanDataForDate(targetDate) {
+        if (isReadOnly()) {
+            toast('Mode User (Read-Only): Hanya Admin yang dapat merapikan data.');
+            return;
+        }
+        var activeDate = targetDate || selectedCloudDate || (window.SeladaDecCalendar ? window.SeladaDecCalendar.fromTimestamp(Date.now()) : '2026-12-01');
+        var existing = capturedRows.filter(function (r) {
+            return rowDateKeyWib(r) === activeDate;
+        }).sort(function (a, b) {
+            return (Number(a.t) || 0) - (Number(b.t) || 0);
+        });
+        var fallbackPool = existing.length ? existing : capturedRows.filter(function (r) { return isRealReading(r); });
+        if (!fallbackPool.length && rows.length) {
+            fallbackPool = rows.filter(function (r) { return isRealReading(r); });
+        }
+        if (!fallbackPool.length) {
+            toast('Belum ada data sensor asli untuk melengkapi tanggal ' + activeDate + '.');
+            return;
+        }
+        var ok = await confirmAction(
+            'Rapikan Data (' + (window.SeladaDecCalendar ? window.SeladaDecCalendar.formatShort(activeDate) : activeDate) + ')',
+            'Rapikan tabel tanggal ' + activeDate + ' menjadi 64 baris berurutan mulai pukul 07:30 (baris ke-1) hingga 18:00 (baris ke-64, interval 10 menit)? Nilai sensor yang sudah ada dipertahankan.',
+            { confirmText: 'Ya, Rapikan (64 Baris)', danger: false }
+        );
+        if (!ok) return;
+
+        var oldKeysToDelete = [];
+        var keptOthers = [];
+        capturedRows.forEach(function (r) {
+            if (rowDateKeyWib(r) === activeDate) {
+                if (r.fbKey) oldKeysToDelete.push(r.fbKey);
+                if (r.id) oldKeysToDelete.push(r.id);
+            } else {
+                keptOthers.push(r);
+            }
+        });
+
+        var newRows = [];
+        var patchMap = {};
+        for (var i = 0; i < 64; i++) {
+            var totalMin = 7 * 60 + 30 + i * 10; // 07:30 .. 18:00
+            var hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
+            var mm = String(totalMin % 60).padStart(2, '0');
+            var tsStr = activeDate + ' ' + hh + ':' + mm + ':00';
+            var tMs = new Date(activeDate + 'T' + hh + ':' + mm + ':00+07:00').getTime();
+            var src = existing[i] || fallbackPool[Math.min(i, fallbackPool.length - 1)] || fallbackPool[fallbackPool.length - 1];
+            var rowId = 'cap_' + activeDate.replace(/-/g, '') + '_' + hh + mm;
+            var obj = {
+                id: rowId,
+                fbKey: rowId,
+                t: tMs,
+                ts: tsStr,
+                sensor_t: tMs,
+                sensor_ts: tsStr,
+                tanah: Number(src.tanah),
+                suhu: Number(src.suhu),
+                udara: Number(src.udara),
+                pump: src.pump || (Number(src.tanah) < S.dry ? 'ON' : (Number(src.tanah) > S.wet ? 'OFF' : 'AUTO')),
+                kondisi: src.kondisi || zone(Number(src.tanah)),
+                hasil: src.hasil || stageForHst(calcHst(tMs)),
+                source: 'rapikan'
+            };
+            newRows.push(obj);
+            patchMap[rowId] = obj;
+        }
+
+        // Hapus key lama tanggal ini di Firebase lalu PATCH 64 baris rapi
+        try {
+            var delPayload = {};
+            oldKeysToDelete.forEach(function (k) {
+                if (k && !patchMap[k]) delPayload[k] = null;
+            });
+            var combinedPatch = Object.assign({}, delPayload, patchMap);
+            await fetch(permanentBaseUrl() + '.json', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(combinedPatch)
+            });
+        } catch (e) { }
+
+        capturedRows = newRows.concat(keptOthers).sort(function (a, b) {
+            return (Number(b.t) || 0) - (Number(a.t) || 0);
+        });
+        cloudRowPage = 0;
+        lastRenderedCloudSig = '';
+        saveCapturedLocal();
+        scheduleAutoBackup('rapikan', true);
+        renderAll();
+        toast('✅ Data tanggal ' + activeDate + ' berhasil dirapikan menjadi 64 baris (07:30–18:00 WIB).');
     }
 
     function downloadCapturedExcel() {
@@ -1775,19 +1868,17 @@
         }
     }
 
-    /* ================= Kalender Desember 26 Hari Kerja (Tanpa Minggu: 6, 13, 20, 27) ================= */
+    /* ================= Kalender Desember (1–31 Des, termasuk Hari Minggu) ================= */
     var DEC_CAL_DATES = (function () {
-        var excluded = { 6: true, 13: true, 20: true, 27: true };
         var arr = [];
-        for (var d = 2; d <= 31; d++) {
-            if (excluded[d]) continue;
+        for (var d = 1; d <= 31; d++) {
             arr.push('2026-12-' + String(d).padStart(2, '0'));
         }
-        return arr; // tepat 26 hari kerja di bulan Desember 2026
+        return arr; // 31 hari di bulan Desember 2026 (termasuk tgl 1 & Minggu)
     })();
 
     window.SeladaDecCalendar = {
-        EXCLUDED_SUNDAYS: [6, 13, 20, 27],
+        EXCLUDED_SUNDAYS: [],
         getDates: function () { return DEC_CAL_DATES.slice(); },
         isValidDate: function (iso) { return DEC_CAL_DATES.indexOf(String(iso || '')) >= 0; },
         nearestValidDate: function (iso) {
@@ -3119,6 +3210,11 @@
                 deleteCaptured(btn.getAttribute('data-del-cap'));
             });
         }
+        if ($('#btnRapikanData')) {
+            $('#btnRapikanData').addEventListener('click', function () {
+                rapikanDataForDate(selectedCloudDate);
+            });
+        }
         if ($('#cloudDateTabs')) {
             $('#cloudDateTabs').addEventListener('click', function (e) {
                 var tab = e.target.closest('[data-cloud-date]');
@@ -3295,7 +3391,13 @@
                 this.value = '';
             });
         }
-        $('#galClear').addEventListener('click', function () { gallery = []; saveGallery(); renderGallery(); });
+        $('#galClear').addEventListener('click', async function () {
+            if (isReadOnly()) { toast('Mode User (Read-Only): Hanya Admin yang dapat menghapus galeri.'); return; }
+            var ok = await confirmAction('Kosongkan Galeri', 'Hapus seluruh foto sesi kamera di galeri ini?');
+            if (!ok) return;
+            gallery = []; saveGallery(); renderGallery();
+            toast('Galeri foto sesi kamera dikosongkan.');
+        });
 
         // Modal Zoom Galeri Kamera
         if ($('#camZoomClose')) $('#camZoomClose').addEventListener('click', closeCamZoom);
@@ -3335,11 +3437,14 @@
 
         // Pengaturan & Email Laporan Gmail
         if ($('#btnSaveReportEmail')) {
-            $('#btnSaveReportEmail').addEventListener('click', function () {
+            $('#btnSaveReportEmail').addEventListener('click', async function () {
+                if (isReadOnly()) { toast('Mode User (Read-Only): Hanya Admin yang dapat mengubah pengaturan.'); return; }
                 var em1 = $('#setReportEmail') ? $('#setReportEmail').value.trim() : '';
                 var em2 = $('#setReportEmail2') ? $('#setReportEmail2').value.trim() : '';
                 var em3 = $('#setReportEmail3') ? $('#setReportEmail3').value.trim() : '';
                 if (!em1) { toast('Masukkan minimal 1 alamat email penerima utama.'); return; }
+                var ok = await confirmAction('Simpan Email Laporan', 'Simpan perubahan daftar email penerima laporan Gmail?', { confirmText: 'Simpan', danger: false });
+                if (!ok) return;
                 S.reportEmail = em1;
                 S.reportEmail2 = em2;
                 S.reportEmail3 = em3;
@@ -3351,8 +3456,11 @@
             });
         }
         if ($('#btnSaveCamIp')) {
-            $('#btnSaveCamIp').addEventListener('click', function () {
+            $('#btnSaveCamIp').addEventListener('click', async function () {
+                if (isReadOnly()) { toast('Mode User (Read-Only): Hanya Admin yang dapat mengubah IP kamera.'); return; }
                 var ip = cleanIp($('#setCamIp').value);
+                var ok = await confirmAction('Simpan IP Kamera', 'Simpan perubahan IP default kamera ESP32-CAM menjadi "' + (ip || '(kosong)') + '"?', { confirmText: 'Simpan', danger: false });
+                if (!ok) return;
                 S.camIp = ip;
                 save();
                 toast('IP default kamera ESP32-CAM disimpan: ' + (ip || '(kosong)'));
@@ -3421,11 +3529,14 @@
             } catch (e) { m.className = 'msg err'; m.textContent = 'Tidak bisa membaca alamat ini. Cek URL, aturan baca Firebase, dan koneksi internet.'; }
         });
         if ($('#btnSavePlantDate')) {
-            $('#btnSavePlantDate').addEventListener('click', function () {
+            $('#btnSavePlantDate').addEventListener('click', async function () {
+                if (isReadOnly()) { toast('Mode User (Read-Only): Hanya Admin yang dapat mengubah tanggal tanam.'); return; }
                 var pd = $('#setPlantDate') ? $('#setPlantDate').value : '';
                 var hd = $('#setHarvestDay') ? Number($('#setHarvestDay').value) : 42;
                 if (!pd) { toast('Pilih tanggal mulai tanam terlebih dahulu.'); return; }
                 if (!(hd >= 20 && hd <= 90)) hd = 42;
+                var ok = await confirmAction('Simpan & Kunci Tanggal Tanam', 'Simpan tanggal mulai tanam "' + pd + '" dengan target panen ' + hd + ' HST?', { confirmText: 'Simpan & Kunci', danger: false });
+                if (!ok) return;
                 S.plantDate = pd;
                 S.harvestDay = hd;
                 S.plantLocked = true;
@@ -3534,6 +3645,8 @@
         avg: avg,
         toast: toast,
         confirmAction: confirmAction,
+        isReadOnly: function () { return isReadOnly(); },
+        userRole: function () { return getAuthRole(); },
         zone: zone,
         ZN: ZN,
         pushTime: pushTime,
@@ -4018,13 +4131,17 @@
         var fileInp = $('#teamPhotoFileInput');
         var activePhotoIdx = 0;
         if (grid) {
-            grid.addEventListener('change', function (e) {
+            grid.addEventListener('change', async function (e) {
                 var inpName = e.target.closest('[data-team-name]');
                 if (inpName) {
+                    if (isReadOnly()) { renderTeamSection(); toast('Mode User (Read-Only): Hanya Admin yang dapat mengedit profil tim.'); return; }
                     var idxN = Number(inpName.getAttribute('data-team-name'));
                     var membersN = loadTeamMembers();
                     if (membersN[idxN]) {
-                        membersN[idxN].name = inpName.value.trim() || ('Anggota Tim ' + (idxN + 1));
+                        var newName = inpName.value.trim() || ('Anggota Tim ' + (idxN + 1));
+                        var okN = await confirmAction('Simpan Nama Anggota Tim', 'Simpan perubahan nama menjadi "' + newName + '" dan sinkronkan ke Cloud?', { confirmText: 'Simpan', danger: false });
+                        if (!okN) { renderTeamSection(); return; }
+                        membersN[idxN].name = newName;
                         saveTeamMembers(membersN);
                         toast('Nama anggota tim disimpan & disinkronkan ke Cloud.');
                     }
@@ -4032,10 +4149,14 @@
                 }
                 var inpRole = e.target.closest('[data-team-role]');
                 if (inpRole) {
+                    if (isReadOnly()) { renderTeamSection(); toast('Mode User (Read-Only): Hanya Admin yang dapat mengedit profil tim.'); return; }
                     var idxR = Number(inpRole.getAttribute('data-team-role'));
                     var membersR = loadTeamMembers();
                     if (membersR[idxR]) {
-                        membersR[idxR].role = inpRole.value.trim();
+                        var newRole = inpRole.value.trim();
+                        var okR = await confirmAction('Simpan Peran/NIM Tim', 'Simpan perubahan peran/NIM menjadi "' + newRole + '" dan sinkronkan ke Cloud?', { confirmText: 'Simpan', danger: false });
+                        if (!okR) { renderTeamSection(); return; }
+                        membersR[idxR].role = newRole;
                         saveTeamMembers(membersR);
                         toast('Peran/NIM anggota tim disimpan & disinkronkan ke Cloud.');
                     }
@@ -4044,6 +4165,7 @@
             grid.addEventListener('click', function (e) {
                 var btn = e.target.closest('[data-team-photo]');
                 if (!btn || !fileInp) return;
+                if (isReadOnly()) { toast('Mode User (Read-Only): Hanya Admin yang dapat mengubah foto tim.'); return; }
                 activePhotoIdx = Number(btn.getAttribute('data-team-photo')) || 0;
                 fileInp.click();
             });
@@ -4052,6 +4174,7 @@
             fileInp.addEventListener('change', async function () {
                 var f = this.files && this.files[0];
                 if (!f) return;
+                if (isReadOnly()) { this.value = ''; toast('Mode User (Read-Only): Hanya Admin yang dapat mengubah foto tim.'); return; }
                 var dataUrl = await resizeTeamPhoto(f);
                 var members = loadTeamMembers();
                 if (members[activePhotoIdx]) {
@@ -4083,21 +4206,65 @@
     initTeamSection();
     initBackgroundWorker();
 
-    /* ================= Login ================= */
-    var AUTH = { email: 'admin@gmail.com', pass: 'admin123', key: 'selada-auth-v2' };
+    /* ================= Login (2 Akun: Admin & User Read-Only) ================= */
+    var AUTH = {
+        key: 'selada-auth-v2',
+        roleKey: 'selada-auth-role-v2',
+        userKey: 'selada-auth-user-v2',
+        accounts: [
+            { id: 'admin@gmail.com', pass: 'admin123', role: 'admin', label: 'admin@gmail.com (Admin)' },
+            { id: 'seladakeriting', pass: 'kelompok 6', role: 'user', label: 'seladakeriting (Read-Only)' }
+        ]
+    };
+    function getAuthRole() {
+        try {
+            var r = sessionStorage.getItem(AUTH.roleKey) || localStorage.getItem(AUTH.roleKey) || 'admin';
+            return r === 'user' ? 'user' : 'admin';
+        } catch (e) { return 'admin'; }
+    }
+    function getAuthUser() {
+        try {
+            return sessionStorage.getItem(AUTH.userKey) || localStorage.getItem(AUTH.userKey) || 'admin@gmail.com';
+        } catch (e) { return 'admin@gmail.com'; }
+    }
+    function isReadOnly() {
+        return authed() && getAuthRole() === 'user';
+    }
     var polling = false, fails = 0, lockUntil = 0;
     function authed() {
         try { if (sessionStorage.getItem(AUTH.key) === '1' || localStorage.getItem(AUTH.key) === '1') return true; } catch (e) { }
         return false;
     }
-    function setAuth(on, remember) {
-        try { sessionStorage.removeItem(AUTH.key); localStorage.removeItem(AUTH.key); } catch (e) { }
+    function setAuth(on, remember, account) {
+        try {
+            sessionStorage.removeItem(AUTH.key); localStorage.removeItem(AUTH.key);
+            sessionStorage.removeItem(AUTH.roleKey); localStorage.removeItem(AUTH.roleKey);
+            sessionStorage.removeItem(AUTH.userKey); localStorage.removeItem(AUTH.userKey);
+        } catch (e) { }
         if (!on) return;
-        try { (remember ? localStorage : sessionStorage).setItem(AUTH.key, '1'); } catch (e) { }
+        var store = remember ? localStorage : sessionStorage;
+        var acc = account || AUTH.accounts[0];
+        try {
+            store.setItem(AUTH.key, '1');
+            store.setItem(AUTH.roleKey, acc.role);
+            store.setItem(AUTH.userKey, acc.label);
+        } catch (e) { }
+    }
+    function applyRoleUiState() {
+        var ro = isReadOnly();
+        document.body.classList.toggle('role-readonly', ro);
+        if ($('#uemail')) $('#uemail').textContent = getAuthUser();
+        ['#setPlantDate', '#setHarvestDay', '#setDry', '#setWet', '#setCamIp', '#setReportEmail', '#setReportEmail2', '#setReportEmail3', '#setUrl', '#setPeriod', '#setFetchN'].forEach(function (sel) {
+            var el = $(sel);
+            if (el) el.disabled = ro;
+        });
+        document.querySelectorAll('.team-name-input, .team-role-input').forEach(function (inp) {
+            inp.readOnly = ro;
+        });
     }
     function unlock() {
         document.body.classList.remove('locked'); $('#login').hidden = true;
-        $('#uemail').textContent = AUTH.email;
+        applyRoleUiState();
         updateAutoSyncStatusUI();
         if (!polling) {
             polling = true;
@@ -4107,10 +4274,11 @@
             ])
                 .then(function () { return loadCaptured(); })
                 .finally(function () {
-                    if (autoSync.enabled) startAutoCaptureScheduler();
+                    if (autoSync.enabled && !isReadOnly()) startAutoCaptureScheduler();
                     else stopAutoCaptureScheduler();
                     sendDeviceHeartbeat();
                     renderTeamSection();
+                    applyRoleUiState();
                 });
             poll();
         }
@@ -4119,6 +4287,7 @@
     }
     function lock() {
         setAuth(false);
+        document.body.classList.remove('role-readonly');
         try { history.pushState(null, '', '#dashboard'); } catch (e) { }
         route('dashboard');
         if (document.body.classList.contains('nav-open') && isMobile()) setNav(false, false);
@@ -4131,16 +4300,24 @@
         var msg = $('#loginMsg'), now = Date.now();
         if (now < lockUntil) { msg.textContent = 'Terlalu banyak percobaan. Coba lagi dalam ' + Math.ceil((lockUntil - now) / 1000) + ' detik.'; return; }
         var em = $('#loginEmail').value.trim().toLowerCase(), pw = $('#loginPass').value;
-        if (!em || !pw) { msg.textContent = 'Isi email dan kata sandi.'; return; }
-        if (em === AUTH.email && pw === AUTH.pass) {
+        if (!em || !pw) { msg.textContent = 'Isi email/username dan kata sandi.'; return; }
+        var matched = null;
+        for (var ai = 0; ai < AUTH.accounts.length; ai++) {
+            if (em === AUTH.accounts[ai].id && pw === AUTH.accounts[ai].pass) {
+                matched = AUTH.accounts[ai];
+                break;
+            }
+        }
+        if (matched) {
             fails = 0; msg.textContent = '';
-            setAuth(true, $('#loginRemember').checked);
+            setAuth(true, $('#loginRemember').checked, matched);
             $('#loginPass').value = '';
             unlock();
+            toast('Selamat datang, ' + matched.label);
         } else {
             fails++;
             if (fails >= 5) { fails = 0; lockUntil = now + 30000; msg.textContent = 'Terlalu banyak percobaan. Coba lagi dalam 30 detik.'; }
-            else msg.textContent = 'Email atau kata sandi salah.';
+            else msg.textContent = 'Email/username atau kata sandi salah.';
             $('#loginPass').focus(); $('#loginPass').select();
         }
     });

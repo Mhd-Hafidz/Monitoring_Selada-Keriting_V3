@@ -48,8 +48,8 @@
             </div>
             <p class="hint">Masuk untuk membuka dashboard pemantauan.</p>
             <form class="loginform" id="loginForm" novalidate>
-                <div><label class="label" for="loginEmail">Email</label><input type="email" id="loginEmail"
-                        autocomplete="username" inputmode="email" placeholder="admin@gmail.com" required></div>
+                <div><label class="label" for="loginEmail">Email / Username</label><input type="text" id="loginEmail"
+                        autocomplete="username" placeholder="admin@gmail.com / seladakeriting" required></div>
                 <div><label class="label" for="loginPass">Kata sandi</label>
                     <div class="passwrap"><input type="password" id="loginPass" autocomplete="current-password"
                             placeholder="Kata sandi" required><button type="button" id="loginEye"
@@ -334,11 +334,16 @@
                             </div>
                             <div class="cloud-toolbar-actions"
                                 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                                <button class="btn ghost small admin-only" type="button" id="btnRapikanData"
+                                    style="border-color:#f59e0b;color:#fbbf24;display:inline-flex;align-items:center;gap:6px;font-weight:600"
+                                    title="Rapikan tabel tanggal aktif menjadi 64 baris berurutan (07:30 - 18:00)">
+                                    <span>✨</span> Rapikan Data
+                                </button>
                                 <button class="btn ghost small" type="button" id="btnDownloadExcel"
                                     style="border-color:#22c55e;color:#4ade80;display:inline-flex;align-items:center;gap:6px;font-weight:600">
                                     <span>📊</span> Download Excel (Master)
                                 </button>
-                                <button class="btn ghost small" type="button" id="btnDashSnapshot"
+                                <button class="btn ghost small admin-only" type="button" id="btnDashSnapshot"
                                     style="display:inline-flex;align-items:center;gap:6px">
                                     <span>📸</span> Ambil Data Gambar
                                 </button>
@@ -1392,9 +1397,9 @@
                             <div class="panel-head"
                                 style="display:flex;justify-content:space-between;align-items:center">
                                 <h2 style="display:flex;align-items:center;gap:8px">
-                                    <span>🕹️</span> Upload Gambar
+                                    <span>📤</span> Upload Gambar
                                 </h2>
-                                <span class="label" style="font-size:11px">JPG / PNG / ZIP &middot; 1 Gambar / Folder / ZIP</span>
+                                <span class="label" style="font-size:11px">JPG / PNG</span>
                             </div>
 
                             <!-- Dropzone matching user screenshot -->
@@ -1406,9 +1411,10 @@
                                             d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
                                     </svg>
                                 </div>
-                                <b>Klik untuk pilih foto selada atau seret file gambar / ZIP ke sini</b>
-                                <p>JPG / PNG / ZIP (Maks 10 MB per foto)</p>
+                                <b>Klik untuk pilih 1 atau banyak foto selada sekaligus. Mendukung upload massal &amp; training folder (JPG / PNG)</b>
+                                <p>Seret &amp; lepas foto atau file ZIP ke sini (Maks 10 MB per foto)</p>
                                 <input type="file" id="cnnFileInput" accept="image/*" style="display:none">
+                                <input type="file" id="cnnMultiFileInput" accept="image/*" multiple style="display:none">
                                 <input type="file" id="cnnFolderInput" accept="image/*" webkitdirectory directory
                                     multiple style="display:none">
                                 <input type="file" id="cnnZipInput" accept=".zip,application/zip" style="display:none">
@@ -1424,20 +1430,46 @@
                                     style="flex:1;min-width:150px;max-width:240px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--surface-1, #0b1411);color:var(--fg);font-family:var(--f-mono);font-size:12px"></select>
                             </div>
 
-                            <!-- 3 Opsi Upload: 1 Gambar, Banyak Gambar (Folder), 1 File ZIP -->
+                            <!-- Pilihan Upload: Banyak Foto, 1 Folder, File ZIP -->
                             <div class="cnn-upload-mode-bar">
-                                <button class="btn ghost small cnn-upload-mode-btn" type="button"
-                                    id="btnCnnSingleUpload">🖼️ Pilih 1 Gambar</button>
-                                <button class="btn ghost small cnn-upload-mode-btn is-multi" type="button"
-                                    id="btnCnnMultiUpload">📁 Pilih Banyak Gambar (Folder)</button>
-                                <button class="btn ghost small cnn-upload-mode-btn is-folder" type="button"
+                                <button class="btn ghost small cnn-upload-mode-btn is-multi admin-only" type="button"
+                                    id="btnCnnMultiPhoto">🖼️ Pilih Banyak Foto</button>
+                                <button class="btn ghost small cnn-upload-mode-btn is-folder admin-only" type="button"
+                                    id="btnCnnFolderUpload">📁 Upload 1 Folder</button>
+                                <button class="btn ghost small cnn-upload-mode-btn admin-only" type="button"
                                     id="btnCnnZipUpload">🗜️ Pilih 1 File ZIP</button>
                             </div>
 
                             <div id="cnnUploadPreview" style="display:none;margin-top:8px">
                                 <p class="msg" id="cnnUploadName" style="font-size:12px"></p>
                             </div>
-                            <div id="cnnBatchStatus" class="msg" style="display:none;margin-top:6px;font-size:12px">
+
+                            <!-- Batch Progress & Stop Button -->
+                            <div id="cnnBatchProgressWrap" class="cnn-batch-progress" style="display:none">
+                                <div class="cnn-batch-progress-head">
+                                    <span id="cnnBatchStatus" class="msg" style="font-size:12px;margin:0">Memproses 0 / 0 foto...</span>
+                                    <button class="btn ghost small" type="button" id="btnCnnBatchStop"
+                                        style="border-color:rgba(239,68,68,.45);color:#f87171;padding:3px 10px;font-size:11px">Hentikan</button>
+                                </div>
+                                <div class="cnn-batch-bar-track">
+                                    <div class="cnn-batch-bar-fill" id="cnnBatchProgressBar" style="width:0%"></div>
+                                </div>
+                            </div>
+
+                            <!-- 3 Statistik Ringkas Batch -->
+                            <div class="cnn-batch-stats-grid" id="cnnBatchStatsGrid">
+                                <div class="cnn-batch-stat-pill is-valid">
+                                    <span class="cnn-bs-lbl">Selada Valid</span>
+                                    <b class="cnn-bs-val" id="cnnStatValid">0</b>
+                                </div>
+                                <div class="cnn-batch-stat-pill is-rejected">
+                                    <span class="cnn-bs-lbl">Ditolak (Bukan Selada)</span>
+                                    <b class="cnn-bs-val" id="cnnStatRejected">0</b>
+                                </div>
+                                <div class="cnn-batch-stat-pill is-avg">
+                                    <span class="cnn-bs-lbl">Rata-rata L</span>
+                                    <b class="cnn-bs-val" id="cnnStatAvgL">-- cm</b>
+                                </div>
                             </div>
 
                             <!-- Dual Preview: Gambar Asli & Segmentasi Daun side by side matching Image 1 -->

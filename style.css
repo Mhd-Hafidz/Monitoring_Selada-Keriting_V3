@@ -5210,5 +5210,105 @@ html, body, .shell, .main {
     }
 }
 
+/* ================= CNN Batch Progress & 3 Ringkas Stats ================= */
+.cnn-batch-progress {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--surface-2, rgba(15, 23, 42, 0.55));
+    border: 1px solid var(--line);
+}
+.cnn-batch-progress-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.cnn-batch-bar-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.18);
+    overflow: hidden;
+}
+.cnn-batch-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #22c55e, #38bdf8);
+    transition: width 0.2s ease;
+}
+.cnn-batch-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+}
+.cnn-batch-stat-pill {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: var(--surface-2, rgba(15, 23, 42, 0.5));
+    border: 1px solid var(--line);
+}
+.cnn-batch-stat-pill .cnn-bs-lbl {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cnn-batch-stat-pill .cnn-bs-val {
+    font-family: var(--f-mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--fg);
+}
+.cnn-batch-stat-pill.is-valid .cnn-bs-val { color: #4ade80; }
+.cnn-batch-stat-pill.is-rejected .cnn-bs-val { color: #f87171; }
+.cnn-batch-stat-pill.is-avg .cnn-bs-val { color: #38bdf8; }
+
+@media (max-width: 600px) {
+    .cnn-batch-stats-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ================= Read-Only Role (Akun User: seladakeriting) ================= */
+body.role-readonly .admin-only,
+body.role-readonly .btn-row-del,
+body.role-readonly .tpc-del,
+body.role-readonly .btn-del-lstm-row,
+body.role-readonly .btn-card-upload-leaf,
+body.role-readonly .team-photo-btn,
+body.role-readonly #cnnDropZone,
+body.role-readonly #cnnCamCapture,
+body.role-readonly #cnnReset,
+body.role-readonly #btnCnnClearPosNeg,
+body.role-readonly #btnCnnClearAllStored,
+body.role-readonly #btnClearCaptured,
+body.role-readonly #btnRapikanData,
+body.role-readonly #btnSavePlantDate,
+body.role-readonly #btnUnlockPlantDate,
+body.role-readonly #btnSaveReportEmail,
+body.role-readonly #btnSaveCamIp,
+body.role-readonly #btnBackupNow,
+body.role-readonly #btnBackupSourceZip,
+body.role-readonly #btnResetLocalCache,
+body.role-readonly #galClear,
+body.role-readonly #btnLstmClearAllDays,
+body.role-readonly #btnRunLstmPredict {
+    display: none !important;
+}
+body.role-readonly #uemail::after {
+    content: " · Read-Only";
+    font-size: 10px;
+    color: #fbbf24;
+    font-weight: 700;
+}
+
+
 
 
