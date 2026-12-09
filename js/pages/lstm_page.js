@@ -1119,6 +1119,10 @@
 
             if ($('#btnLstmClearAllDays')) {
                 $('#btnLstmClearAllDays').addEventListener('click', async function () {
+                    if (core.isReadOnly && core.isReadOnly()) {
+                        core.toast('Mode User (Read-Only): Hanya Admin yang dapat menghapus data prediksi.');
+                        return;
+                    }
                     var ok = core.confirmAction
                         ? await core.confirmAction('Hapus Semua Prediksi LSTM', 'Hapus seluruh kartu prediksi 4 hari ke depan (T+1 s.d. T+4) dan reset ke Standby?')
                         : window.confirm('Hapus semua kartu prediksi LSTM?');
@@ -1168,11 +1172,19 @@
                 });
             }
             if ($('#lstmTableBody')) {
-                $('#lstmTableBody').addEventListener('click', function (e) {
+                $('#lstmTableBody').addEventListener('click', async function (e) {
                     var b = e.target.closest('[data-del-lstm-step]');
                     if (!b) return;
+                    if (core.isReadOnly && core.isReadOnly()) {
+                        core.toast('Mode User (Read-Only): Hanya Admin yang dapat menghapus baris prediksi.');
+                        return;
+                    }
                     var step = Number(b.getAttribute('data-del-lstm-step'));
                     if (!step) return;
+                    var ok = core.confirmAction
+                        ? await core.confirmAction('Hapus Baris Prediksi LSTM', 'Hapus baris prediksi T+' + step + ' dari tabel ringkasan?')
+                        : true;
+                    if (!ok) return;
                     if (!cnnTimeline.deletedForecastSteps) cnnTimeline.deletedForecastSteps = {};
                     cnnTimeline.deletedForecastSteps[step] = true;
                     saveLSTMCardData();

@@ -741,13 +741,17 @@
 
             var dropZone = $('#cnnDropZone');
             var fileInput = $('#cnnFileInput');
+            var multiFileInput = $('#cnnMultiFileInput');
             var folderInput = $('#cnnFolderInput');
             var zipInput = $('#cnnZipInput');
-            var btnSingle = $('#btnCnnSingleUpload');
-            var btnMulti = $('#btnCnnMultiUpload');
+            var btnMultiPhoto = $('#btnCnnMultiPhoto');
+            var btnFolderUpload = $('#btnCnnFolderUpload');
             var btnZip = $('#btnCnnZipUpload');
+            var btnBatchStop = $('#btnCnnBatchStop');
             var camBtn      = $('#cnnCamCapture');
             var resetBtn  = $('#cnnReset');
+            var cnnBatchAborted = false;
+            var cnnBatchRunning = false;
 
             function isImageFile(f) {
                 if (!f) return false;
@@ -857,55 +861,147 @@
             }
 
             async function handleBatchFiles(fileList, sourceLabel) {
+                if (core.isReadOnly && core.isReadOnly()) {
+                    core.toast('Mode User (Read-Only): Hanya Admin yang dapat mengupload/melatih foto.');
+                    return;
+                }
                 var imgs = Array.prototype.slice.call(fileList || []).filter(isImageFile);
                 if (!imgs.length) {
                     core.toast('Tidak ada berkas gambar (JPG/PNG) yang ditemukan.');
                     return;
                 }
                 userCleared = false;
-                if (imgs.length === 1) {
-                    handleFile(imgs[0]);
-                    return;
-                }
+                cnnBatchAborted = false;
+                cnnBatchRunning = true;
+
+                var wrapEl = $('#cnnBatchProgressWrap');
                 var batchEl = $('#cnnBatchStatus');
+                var barEl = $('#cnnBatchProgressBar');
+                var stopBtn = $('#btnCnnBatchStop');
+                var validEl = $('#cnnStatValid');
+                var rejEl = $('#cnnStatRejected');
+                var avgEl = $('#cnnStatAvgL');
+
+                if (wrapEl) wrapEl.style.display = 'block';
+                if (stopBtn) stopBtn.disabled = false;
+                if (barEl) barEl.style.width = '0%';
                 if (batchEl) {
-                    batchEl.style.display = 'block';
                     batchEl.className = 'msg';
-                    batchEl.textContent = '⏳ Memproses ' + imgs.length + ' foto (' + sourceLabel + ')...';
+                    batchEl.textContent = 'Memproses 0 / ' + imgs.length + ' foto...';
                 }
-                var okCnt = 0, rejCnt = 0;
+
+                var okCnt = 0, rejCnt = 0, sumL = 0;
+                var lastValidFile = null;
+                var lastProcessedValid = false;
+
                 for (var idx = 0; idx < imgs.length; idx++) {
+                    if (cnnBatchAborted) break;
                     if (batchEl) {
-                        batchEl.textContent = '⏳ Melatih foto ' + (idx + 1) + ' / ' + imgs.length + ': ' + imgs[idx].name;
+                        batchEl.textContent = 'Memproses ' + (idx + 1) + ' / ' + imgs.length + ' foto... (' + imgs[idx].name + ')';
+                    }
+                    if (barEl) {
+                        barEl.style.width = Math.round(((idx) / imgs.length) * 100) + '%';
                     }
                     var st = await handleFileAsync(imgs[idx]);
-                    if (st && st.isLettuce) okCnt++;
-                    else rejCnt++;
+                    if (st && st.isLettuce) {
+                        okCnt++;
+                        sumL += Number(st.leafWidthCm || 0);
+                        lastValidFile = imgs[idx];
+                        lastProcessedValid = true;
+                    } else {
+                        rejCnt++;
+                        lastProcessedValid = false;
+                    }
+                    if (validEl) validEl.textContent = String(okCnt);
+                    if (rejEl) rejEl.textContent = String(rejCnt);
+                    if (avgEl) avgEl.textContent = okCnt > 0 ? (sumL / okCnt).toFixed(1) + ' cm' : '-- cm';
+                    if (barEl) {
+                        barEl.style.width = Math.round(((idx + 1) / imgs.length) * 100) + '%';
+                    }
+                    // Beri jeda microtask agar UI tetap responsif saat antrean banyak foto
+                    await new Promise(function (r) { setTimeout(r, 15); });
                 }
+
+                // Pastikan foto valid terakhir otomatis menjadi foto aktif yang ditampilkan
+                if (!lastProcessedValid && lastValidFile && !cnnBatchAborted) {
+                    await handleFileAsync(lastValidFile);
+                }
+
+                cnnBatchRunning = false;
+                if (stopBtn) stopBtn.disabled = true;
                 if (batchEl) {
-                    batchEl.className = 'msg good';
-                    batchEl.textContent = '✅ Selesai (' + sourceLabel + '): ' + imgs.length + ' foto dilatih (' + okCnt + ' valid, ' + rejCnt + ' ditolak).';
+                    if (cnnBatchAborted) {
+                        batchEl.className = 'msg err';
+                        batchEl.textContent = '⏹️ Proses dihentikan: ' + (okCnt + rejCnt) + ' / ' + imgs.length + ' foto (' + okCnt + ' valid, ' + rejCnt + ' ditolak).';
+                    } else {
+                        batchEl.className = 'msg good';
+                        batchEl.textContent = '✅ Selesai (' + sourceLabel + '): ' + imgs.length + ' foto diproses (' + okCnt + ' valid, ' + rejCnt + ' ditolak).';
+                    }
                 }
-                core.toast('Selesai melatih ' + imgs.length + ' foto (' + okCnt + ' valid, ' + rejCnt + ' ditolak).');
+                core.toast(cnnBatchAborted
+                    ? 'Antrean dihentikan (' + okCnt + ' valid, ' + rejCnt + ' ditolak).'
+                    : 'Selesai memproses ' + imgs.length + ' foto (' + okCnt + ' valid, ' + rejCnt + ' ditolak).');
             }
 
-            /* Dropzone & 3 tombol pilihan upload (1 Gambar, Banyak Gambar Folder, 1 File ZIP) */
-            if (dropZone && fileInput) {
-                dropZone.addEventListener('click', function () { fileInput.click(); });
-                fileInput.addEventListener('change', function () {
-                    if (this.files && this.files.length) handleBatchFiles(this.files, '1 Gambar');
-                    this.value = '';
+            if (btnBatchStop) {
+                btnBatchStop.addEventListener('click', function () {
+                    if (!cnnBatchRunning) return;
+                    cnnBatchAborted = true;
+                    this.disabled = true;
+                    var batchEl = $('#cnnBatchStatus');
+                    if (batchEl) batchEl.textContent = '⏳ Menghentikan antrean proses...';
                 });
-                if (btnSingle) btnSingle.addEventListener('click', function () { fileInput.click(); });
-                if (btnMulti && folderInput) {
-                    btnMulti.addEventListener('click', function () { folderInput.click(); });
+            }
+
+            /* Dropzone & tombol pilihan upload (Banyak Foto, 1 Folder, File ZIP) */
+            if (dropZone && (multiFileInput || fileInput)) {
+                dropZone.addEventListener('click', function () {
+                    if (core.isReadOnly && core.isReadOnly()) {
+                        core.toast('Mode User (Read-Only): Hanya Admin yang dapat mengupload foto.');
+                        return;
+                    }
+                    (multiFileInput || fileInput).click();
+                });
+                if (fileInput) {
+                    fileInput.addEventListener('change', function () {
+                        if (this.files && this.files.length) handleBatchFiles(this.files, '1 Foto');
+                        this.value = '';
+                    });
+                }
+                if (btnMultiPhoto && multiFileInput) {
+                    btnMultiPhoto.addEventListener('click', function () {
+                        if (core.isReadOnly && core.isReadOnly()) {
+                            core.toast('Mode User (Read-Only): Hanya Admin yang dapat mengupload foto.');
+                            return;
+                        }
+                        multiFileInput.click();
+                    });
+                    multiFileInput.addEventListener('change', function () {
+                        if (this.files && this.files.length) handleBatchFiles(this.files, 'Pilih Banyak Foto');
+                        this.value = '';
+                    });
+                }
+                if (btnFolderUpload && folderInput) {
+                    btnFolderUpload.addEventListener('click', function () {
+                        if (core.isReadOnly && core.isReadOnly()) {
+                            core.toast('Mode User (Read-Only): Hanya Admin yang dapat mengupload folder.');
+                            return;
+                        }
+                        folderInput.click();
+                    });
                     folderInput.addEventListener('change', function () {
-                        if (this.files && this.files.length) handleBatchFiles(this.files, 'Banyak Gambar (Folder)');
+                        if (this.files && this.files.length) handleBatchFiles(this.files, 'Upload 1 Folder');
                         this.value = '';
                     });
                 }
                 if (btnZip && zipInput) {
-                    btnZip.addEventListener('click', function () { zipInput.click(); });
+                    btnZip.addEventListener('click', function () {
+                        if (core.isReadOnly && core.isReadOnly()) {
+                            core.toast('Mode User (Read-Only): Hanya Admin yang dapat mengupload ZIP.');
+                            return;
+                        }
+                        zipInput.click();
+                    });
                     zipInput.addEventListener('change', function () {
                         if (this.files && this.files[0]) handleZipFile(this.files[0]);
                         this.value = '';
@@ -925,6 +1021,10 @@
                     });
                 });
                 dropZone.addEventListener('drop', function (e) {
+                    if (core.isReadOnly && core.isReadOnly()) {
+                        core.toast('Mode User (Read-Only): Hanya Admin yang dapat mengupload foto.');
+                        return;
+                    }
                     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
                         var files = Array.prototype.slice.call(e.dataTransfer.files);
                         var zipF = files.filter(function (f) { return /\.zip$/i.test(f.name || ''); })[0];
@@ -972,7 +1072,15 @@
 
             /* Tombol Hapus Preview */
             if (resetBtn) {
-                resetBtn.addEventListener('click', function () {
+                resetBtn.addEventListener('click', async function () {
+                    if (core.isReadOnly && core.isReadOnly()) {
+                        core.toast('Mode User (Read-Only): Hanya Admin yang dapat mereset preview.');
+                        return;
+                    }
+                    var ok = core.confirmAction
+                        ? await core.confirmAction('Reset Preview CNN', 'Reset gambar aktif dan hasil analisis CNN ke 0?')
+                        : true;
+                    if (!ok) return;
                     userCleared = true;
                     resetAll();
                 });
